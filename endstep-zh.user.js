@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.5.0
+// @version      1.5.1
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -5537,7 +5537,7 @@
     return null;
   }
 
-  try { window.__eszhVer = '1.5.0'; } catch (e) {}
+  try { window.__eszhVer = '1.5.1'; } catch (e) {}
 
   /* ------------------- 卡面词典（mtgch 中文 / Scryfall 兜底） ------------------- */
 
@@ -5784,87 +5784,110 @@
       .replace(/\bo([0-9])\b/g, '{$1}');
   }
 
-  function symImg(code, mode) {
-    var c = String(code).replace(/[{}]/g, '').replace(/\//g, '').toUpperCase();
-    var img = document.createElement('img');
-    img.src = SYM_BASE + c + '.svg';
-    img.alt = '{' + code + '}';
-    img.title = '{' + code + '}';
-    img.setAttribute('draggable', 'false');
-    img.setAttribute('loading', 'lazy');
-    if (mode === 'sheet') {
-      // 与 CardSheet 的 b()/y() 输出一致
-      img.className = 'es-ct-pip';
-      img.width = 15;
-      img.height = 15;
-      img.style.cssText = 'display:inline-block;border:0;vertical-align:-2px';
-    } else {
-      img.style.cssText = 'display:inline-block;height:1em;width:1em;vertical-align:-0.125em;user-select:none';
-    }
-    return img;
+  /* 符号图代码：站点渲染的 <img src=".../card-symbols/W.svg"> */
+  function symCodeOfImg(img) {
+    var src = img.getAttribute('src') || '';
+    var m = /card-symbols\/([A-Za-z0-9]+)\.svg/.exec(src);
+    if (m) return m[1].toUpperCase();
+    return (img.getAttribute('alt') || '').replace(/[{}]/g, '').replace(/\//g, '').toUpperCase();
   }
 
-  // 把中文规则文本转成节点：{X} → 符号图；括号提示文字样式与站点一致
-  function buildManaNodes(text, mode) {
-    var frag = document.createDocumentFragment();
-    var lines = fixText(text).split('\n');
-    var remTag = mode === 'sheet' ? 'span' : 'em';
-    var remClass = mode === 'sheet' ? 'es-ct-rem' : 'italic text-text-tertiary';
-
-    function addInline(parent, s) {
-      var re = /(\{[^{}]{1,24}\})|(（[^（）]{1,600}）|\([^()]{1,600}\))/g;
-      var last = 0, m;
-      while ((m = re.exec(s))) {
-        if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
-        if (m[1]) {
-          parent.appendChild(symImg(m[1].slice(1, -1), mode));
-        } else {
-          var e = document.createElement(remTag);
-          e.className = remClass;
-          var s2 = m[2];
-          e.appendChild(document.createTextNode(s2.charAt(0)));
-          addInline(e, s2.slice(1, -1));
-          e.appendChild(document.createTextNode(s2.charAt(s2.length - 1)));
-          parent.appendChild(e);
+  // 按文档顺序收集：符号 token 序列 + 被 token 分开的「文字节点组」
+  function collectGaps(unit) {
+    var tokens = [];
+    var gaps = [[]];
+    (function visit(node) {
+      for (var c = node.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) {
+          gaps[gaps.length - 1].push(c);
+        } else if (c.nodeType === 1) {
+          var tag = c.tagName;
+          if (tag === 'IMG') {
+            tokens.push(symCodeOfImg(c));
+            gaps.push([]);
+          } else if (tag !== 'BR') {
+            visit(c);
+          }
         }
-        last = re.lastIndex;
       }
-      if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
-    }
-
-    for (var i = 0; i < lines.length; i++) {
-      if (mode === 'sheet') {
-        var p = document.createElement('p');
-        addInline(p, lines[i]);
-        frag.appendChild(p);
-      } else {
-        if (i) frag.appendChild(document.createElement('br'));
-        addInline(frag, lines[i]);
-      }
-    }
-    return frag;
+    })(unit);
+    return { tokens: tokens, gaps: gaps };
   }
 
-  function setOracle(el, zhText, mode) {
-    if (!el) return;
-    // 只重建文本/符号，保留容器本身（React 管理的节点）
+  function splitZhTokens(text) {
+    var toks = [];
+    var segs = [];
+    var parts = String(text).split(/(\{[^{}]{1,24}\})/);
+    for (var i = 0; i < parts.length; i++) {
+      if (i % 2 === 0) segs.push(parts[i]);
+      else toks.push(parts[i].replace(/[{}]/g, '').replace(/\//g, '').toUpperCase());
+    }
+    return { segs: segs, toks: toks };
+  }
+
+  /*
+   * 就地替换文字：只改现有文本节点的 nodeValue，绝不增删节点。
+   * React 持有这些节点的引用，删了节点它下次更新就会 removeChild 失败 → 整页崩溃。
+   * 前提：中文与英文的 {X} 符号序列一致、每个非空文字段在 DOM 里都有落点；否则不动（保持英文）。
+   */
+  function fillGaps(unit, zhText) {
+    var g = collectGaps(unit);
+    var z = splitZhTokens(zhText);
+    if (g.tokens.length !== z.toks.length) return false;
+    var i;
+    for (i = 0; i < g.tokens.length; i++) {
+      if (g.tokens[i] !== z.toks[i]) return false;
+    }
+    for (i = 0; i < g.gaps.length; i++) {
+      if (z.segs[i] && !g.gaps[i].length) return false;
+    }
+    for (i = 0; i < g.gaps.length; i++) {
+      var nodes = g.gaps[i];
+      if (!nodes.length) continue;
+      nodes[0].nodeValue = z.segs[i];
+      for (var q = 1; q < nodes.length; q++) nodes[q].nodeValue = '';
+    }
+    return true;
+  }
+
+  function applyOracleInPlace(el, zhText, mode) {
+    if (!el) return false;
+    zhText = fixText(zhText);
     try {
-      el.textContent = '';
-      el.appendChild(buildManaNodes(zhText, mode));
-      el.setAttribute('data-eszh-zh', '1');
-    } catch (e) {}
+      if (mode === 'sheet') {
+        // 详情面板每条规则一个 <p>：能按行对齐就逐行就地替换
+        var ps = [];
+        for (var c = el.firstChild; c; c = c.nextSibling) {
+          if (c.nodeType === 1 && c.tagName === 'P') ps.push(c);
+        }
+        var lines = zhText.split('\n');
+        if (ps.length && ps.length === lines.length) {
+          var ok = true;
+          for (var i = 0; i < ps.length; i++) {
+            if (!fillGaps(ps[i], lines[i])) { ok = false; break; }
+          }
+          if (ok) return true;
+        }
+        // 行数对不上：整体塞进第一个文字节点，并让容器能显示换行
+        if (el.style && el.style.whiteSpace !== 'pre-line') el.style.whiteSpace = 'pre-line';
+        return fillGaps(el, zhText);
+      }
+      return fillGaps(el, zhText);
+    } catch (e) { return false; }
   }
 
-  // 只改文本节点，不增删元素（React 重渲染更安全）
+  // 只改现有文本节点，不增删元素（名称 / 类型行用）
+  // 取「最长的那段文字节点」来写，避免把 Token 之类的标签段覆盖掉
   function setPlainText(el, text) {
     if (!el) return;
     try {
       var tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
-      var first = tw.nextNode();
-      if (!first) { el.appendChild(document.createTextNode(text)); return; }
-      first.nodeValue = text;
-      var n;
-      while ((n = tw.nextNode())) n.nodeValue = '';
+      var best = null, n;
+      while ((n = tw.nextNode())) {
+        if (!best || (n.nodeValue || '').length > (best.nodeValue || '').length) best = n;
+      }
+      if (!best) return;
+      best.nodeValue = text;
     } catch (e) {}
   }
 
@@ -5935,8 +5958,7 @@
     if (!nameEl) return;
 
     var enName = textOf(nameEl);
-    if (!enName || hasCJK(enName)) return;                       // 已翻过
-    if (oracle.getAttribute('data-eszh-src') === enName) return; // 已处理过同一面
+    if (!enName || hasCJK(enName)) return; // 已翻过
 
     var typeEl = findTypeEl(region, oracle);
     DBG.seen++;
@@ -5948,7 +5970,7 @@
       if (hasCJK(textOf(nameEl))) return;
       setPlainText(nameEl, z.name);
       if (typeEl && z.type) setPlainText(typeEl, z.type);
-      if (z.text) setOracle(oracle, z.text, 'preview');
+      if (z.text) applyOracleInPlace(oracle, z.text, 'preview');
       oracle.setAttribute('data-eszh-src', enName);
     });
   }
@@ -5961,7 +5983,6 @@
 
     var enName = textOf(nameEl);
     if (!enName || hasCJK(enName)) return;
-    if (oracle.getAttribute('data-eszh-src') === enName) return;
 
     var typeEl = sheet.querySelector('.es-cs-tl');
     DBG.seen++;
@@ -5973,7 +5994,7 @@
       if (hasCJK(textOf(nameEl))) return;
       setPlainText(nameEl, z.name);
       if (typeEl && z.type) setPlainText(typeEl, z.type);
-      if (z.text) setOracle(oracle, z.text, 'sheet');
+      if (z.text) applyOracleInPlace(oracle, z.text, 'sheet');
       oracle.setAttribute('data-eszh-src', enName);
     });
   }
@@ -5988,7 +6009,6 @@
 
     var enName = textOf(nameEl);
     if (!enName || hasCJK(enName)) return;
-    if (oracle.getAttribute('data-eszh-src') === enName) return;
 
     var typeEl = box.querySelector('.es-ct-tl');
     DBG.seen++;
@@ -6000,7 +6020,7 @@
       if (hasCJK(textOf(nameEl))) return;
       setPlainText(nameEl, z.name);
       if (typeEl && z.type) setPlainText(typeEl, z.type);
-      if (z.text) setOracle(oracle, z.text, 'sheet');
+      if (z.text) applyOracleInPlace(oracle, z.text, 'sheet');
       oracle.setAttribute('data-eszh-src', enName);
     });
   }
