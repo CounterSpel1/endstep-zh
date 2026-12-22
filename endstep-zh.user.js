@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.4.1
+// @version      1.5.0
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -5537,27 +5537,36 @@
     return null;
   }
 
-  try { window.__eszhVer = '1.4.1'; } catch (e) {}
+  try { window.__eszhVer = '1.5.0'; } catch (e) {}
 
   /* ------------------- 卡面词典（mtgch 中文 / Scryfall 兜底） ------------------- */
 
   /*
-   * 卡面文字不是界面文案，是卡牌数据。站点 CSP 只放行 'self' 与 api.scryfall.com，
-   * 所以 mtgch 走 GM_xmlhttpRequest，Scryfall 走普通 fetch 兜底。
+   * 站点 2026-12 改版后，卡面文字出现在三处：
+   *   1. 卡牌预览浮层（CardPreview，对局内悬停 / 列表预览）
+   *        [role="region"]  → 名称 span.font-display、类型 div、规则文本
+   *        [data-testid="card-detail-oracle"]
+   *   2. 卡牌详情弹层（CardSheet）
+   *        .es-cs  → 名称 .es-cs-h1 h2、类型 .es-cs-tl、规则文本 .es-ct-o
+   *   3. 聊天里的卡牌小图（EventChat，旧结构）
+   *        .es-cb-pvtext 内 .es-ct，名称 .es-ct-fh > b、类型 .es-ct-tl、规则文本 .es-ct-o
    *
-   * 双面 / 预兆牌要按「当前显示的是哪一面」取值：mtgch 的 other_faces、Scryfall 的
-   * card_faces 都带每面的英文类型行，用它与页面上的类型行比对即可判断。
+   * 双面牌：站点自己提供翻面按钮 / 页签，切换时整块文字会换成另一面。
+   * 页面显示哪一面的英文名，我们就查哪一面的中文，不自己猜面。
+   *
+   * 规则文本里的 {W} 由站点渲染成 <img src="https://svgs.scryfall.io/card-symbols/W.svg">，
+   * 我们重建时用同一套地址与排版，因此翻面 / 重渲染都不依赖外部字体。
    */
   var MTGCH_API = 'https://mtgch.com/api/v1/result?q=';
   var SCRY_API = 'https://api.scryfall.com/cards/search?unique=prints&q=';
-  var CARD_KEY = 'eszh:card3:';
+  var SYM_BASE = 'https://svgs.scryfall.io/card-symbols/';
+  var CARD_KEY = 'eszh:card4:';
   var CARD_MEM = Object.create(null);
   var CARD_PENDING = Object.create(null);
-  var CARD_MARK = 'data-eszh-card';
 
   /* ---- 自检：打开 endstep.cc/#eszh-debug 会在左下角显示一行统计 ---- */
   var DBG = {
-    on: false, el: null, box: 0, type: 0, hit: 0, miss: 0, fail: 0, last: '',
+    on: false, el: null, seen: 0, hit: 0, miss: 0, fail: 0, last: '',
     init: function () {
       try {
         DBG.on = /eszh-debug/.test(location.hash) || localStorage.getItem('eszh:debug') === '1';
@@ -5578,9 +5587,8 @@
       if (DBG.el) {
         DBG.el.textContent =
           'eszh 自检 v' + (window.__eszhVer || '?') + '\n' +
-          '卡面容器 .es-ct: ' + DBG.box + '\n' +
-          '类型行命中: ' + DBG.type + '\n' +
-          '查询成功 / 无中文 / 请求失败: ' + DBG.hit + ' / ' + DBG.miss + ' / ' + DBG.fail + '\n' +
+          '识别卡面: ' + DBG.seen + '\n' +
+          '查到中文 / 无中文 / 请求失败: ' + DBG.hit + ' / ' + DBG.miss + ' / ' + DBG.fail + '\n' +
           '最近: ' + (DBG.last || '-');
       }
     }
@@ -5628,66 +5636,93 @@
     });
   }
 
-  function normType(s) {
-    return String(s == null ? '' : s)
-      .toLowerCase()
-      .replace(/[\u2014\u2013-]/g, '-')
-      .replace(/\s+/g, ' ')
-      .trim();
+  /* ---- 中文字段提取 ---- */
+
+  function zhNameOf(obj, isSingle) {
+    var n = obj.zhs_face_name || obj.atomic_official_name || obj.printed_name || '';
+    if (!n && isSingle) n = obj.zhs_name || '';
+    if (!n) n = obj.atomic_translated_name || obj.zhs_name || '';
+    return String(n || '').replace(/\s*\/\/\s*/g, ' // ').trim();
   }
 
-  // 统一成 [{en, type, zh, ztype, ztext, zflavor}, ...]，正面在前
-  function faceFrom(obj, tag) {
+  function faceOfMtgch(c, isSingle) {
     return {
-      en: obj.face_name || obj.name || '',
-      type: obj.type_line || '',
-      zh: obj.zhs_name || obj.atomic_translated_name || obj.printed_name || '',
-      ztype: obj.zhs_type_line || obj.atomic_translated_type || obj.printed_type_line || '',
-      ztext: obj.zhs_text || obj.atomic_translated_text || obj.printed_text || '',
-      zflavor: obj.zhs_flavor_text || obj.atomic_translated_flavor_text || '',
-      enText: String(obj.oracle_text || '').replace(/\s+/g, ' ').trim()
+      name: zhNameOf(c, isSingle),
+      type: c.zhs_type_line || c.atomic_translated_type || '',
+      text: c.zhs_text || c.atomic_translated_text || '',
+      flavor: c.zhs_flavor_text || c.atomic_translated_flavor_text || ''
     };
   }
 
-  function facesFromMtgch(j, name) {
+  function fromMtgchData(j, name) {
+    var low = String(name).toLowerCase();
     var items = (j && j.items) || [];
-    var low = name.toLowerCase();
-    for (var i = 0; i < items.length; i++) {
+    var i, k, z;
+
+    // ① 整卡同名（单面牌，最精确）
+    for (i = 0; i < items.length; i++) {
       var it = items[i];
-      var iname = (it.name || '').toLowerCase();
-      var fname = (it.face_name || '').toLowerCase();
-      if (iname !== low && iname.indexOf(low + ' // ') !== 0 && fname !== low) {
-        // 也可能是另一面名命中
-        var others = it.other_faces || [];
-        var ok = false;
-        for (var q = 0; q < others.length; q++) {
-          if ((others[q].face_name || '').toLowerCase() === low) ok = true;
-        }
-        if (!ok) continue;
+      if ((it.name || '').toLowerCase() === low) {
+        z = faceOfMtgch(it, true);
+        if (z.name) return z;
       }
-      var list = [it].concat(it.other_faces || []);
-      var out = [];
-      for (var k = 0; k < list.length; k++) out.push(faceFrom(list[k]));
-      if (out.length) return out;
+    }
+    // ② 面名匹配（双面牌：主面 face_name / other_faces[].face_name）
+    for (i = 0; i < items.length; i++) {
+      var list = [items[i]].concat(items[i].other_faces || []);
+      for (k = 0; k < list.length; k++) {
+        var c = list[k];
+        if ((c.face_name || '').toLowerCase() === low) {
+          z = faceOfMtgch(c, false);
+          if (z.name) return z;
+        }
+      }
+    }
+    // ③ 组合名拆分：「A // B」
+    for (i = 0; i < items.length; i++) {
+      var nm = (items[i].name || '').toLowerCase();
+      var parts = nm.split(/\s*\/\/\s*/);
+      if (parts.length > 1 && parts.indexOf(low) >= 0) {
+        z = faceOfMtgch(items[i], false);
+        if (z.name) return z;
+      }
     }
     return null;
   }
 
-  function facesFromScryfall(j) {
-    var items = (j && j.data) || [];
-    for (var i = 0; i < items.length; i++) {
-      var c = items[i];
-      if (c.card_faces && c.card_faces.length > 1) {
-        var out = [];
-        for (var k = 0; k < c.card_faces.length; k++) out.push(faceFrom(c.card_faces[k]));
-        if (out.some(function (f) { return f.zh; })) return out;
+  function fromScryData(j, name) {
+    var low = String(name).toLowerCase();
+    var cards = (j && j.data) || [];
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i];
+      var faces = c.card_faces && c.card_faces.length ? c.card_faces : null;
+      if (faces) {
+        for (var k = 0; k < faces.length; k++) {
+          var f = faces[k];
+          if ((f.name || '').toLowerCase() === low && (f.printed_name || f.printed_text)) {
+            return {
+              name: f.printed_name || '',
+              type: f.printed_type_line || '',
+              text: f.printed_text || '',
+              flavor: f.flavor_text || ''
+            };
+          }
+        }
+      } else if ((c.name || '').toLowerCase() === low) {
+        return {
+          name: c.printed_name || '',
+          type: c.printed_type_line || '',
+          text: c.printed_text || '',
+          flavor: c.flavor_text || ''
+        };
       }
-      if (c.printed_name) return [faceFrom(c)];
     }
     return null;
   }
 
   function cardZh(name) {
+    name = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!name) return Promise.resolve(null);
     if (Object.prototype.hasOwnProperty.call(CARD_MEM, name)) return Promise.resolve(CARD_MEM[name]);
     if (CARD_PENDING[name]) return CARD_PENDING[name];
 
@@ -5698,58 +5733,46 @@
     } catch (e) {}
     if (hit) {
       CARD_MEM[name] = hit;
-      if (DBG.on) { DBG.hit++; DBG.last = name + '（缓存）'; DBG.show(); }
+      if (DBG.on) { DBG.hit++; DBG.show(); }
       return Promise.resolve(hit);
     }
 
-    function fromMtgch() {
-      return queueJob(function () { return gmGet(MTGCH_API + encodeURIComponent(name)); })
-        .then(function (r) {
-          if (!r.ok) return null;
-          return facesFromMtgch(JSON.parse(r.text), name);
-        });
-    }
-
-    function fromScryfall() {
-      var q = SCRY_API + encodeURIComponent('!"' + name + '" lang:zhs');
-      return queueJob(function () { return fetch(q, { credentials: 'omit' }); })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (j) { return j ? facesFromScryfall(j) : null; });
-    }
-
-    var p = fromMtgch()
-      .catch(function () { return null; })
-      .then(function (v) { return v || fromScryfall().catch(function () { return null; }); })
-      .catch(function (e) {
-        if (DBG.on) { DBG.fail++; DBG.last = name + ' → 请求失败 ' + (e && e.message ? e.message : ''); DBG.show(); }
-        return null;
+    var p = queueJob(function () { return gmGet(MTGCH_API + encodeURIComponent(name)); })
+      .then(function (r) {
+        if (!r.ok) return null;
+        return fromMtgchData(JSON.parse(r.text), name);
       })
-      .then(function (v) {
-        var usable = v && v.some(function (f) { return f.zh; }) ? v : null;
+      .catch(function () { return null; })
+      .then(function (z) {
+        if (z) return z;
+        // Scryfall 兜底：lang:zhs，按面名精确筛
+        return queueJob(function () {
+          return fetch(SCRY_API + encodeURIComponent(name + ' lang:zhs'), { credentials: 'omit' });
+        })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) { return j ? fromScryData(j, name) : null; })
+          .catch(function () { return null; });
+      })
+      .catch(function () { return null; })
+      .then(function (z) {
         if (DBG.on) {
-          if (usable) DBG.hit++; else DBG.miss++;
-          DBG.last = name + (usable ? ' → ' + usable[0].zh + (usable.length > 1 ? '（' + usable.length + ' 面）' : '') : ' → 无中文');
+          if (z && z.name) DBG.hit++; else DBG.miss++;
+          DBG.last = name + ' → ' + (z && z.name ? z.name : '无中文');
           DBG.show();
         }
-        CARD_MEM[name] = usable;
+        CARD_MEM[name] = z || null;
         delete CARD_PENDING[name];
-        try { if (usable) localStorage.setItem(CARD_KEY + name, JSON.stringify(usable)); } catch (e) {}
-        return usable;
+        try { if (z && z.name) localStorage.setItem(CARD_KEY + name, JSON.stringify(z)); } catch (e) {}
+        return z || null;
       });
 
     CARD_PENDING[name] = p;
     return p;
   }
 
-  /* 双面 / 预兆 / 分卡：一律不翻，保持英文原样。
-   * 这类牌两面文字共用一段区域，翻一面就会和另一面混排，不如整体不动。 */
-  function pickFace(faces) {
-    if (!faces || !faces.length) return null;
-    if (faces.length > 1) return null;
-    return faces[0].zh ? faces[0] : null;
-  }
+  /* ---- 文本清洗 / 符号图 ---- */
 
-  // 接口偶尔把换行转义成字面量「\n」（两个字符），且个别卡把 {T} 存成 ocT
+  // 接口偶尔把换行转义成字面量「\n」，个别卡把 {T} 存成 ocT、{1} 存成 o1
   function fixText(t) {
     return String(t == null ? '' : t)
       .replace(/\\r\\n|\\n/g, '\n')
@@ -5758,329 +5781,256 @@
       .replace(/\\'/g, "'")
       .replace(/\\"/g, '"')
       .replace(/\boc([A-Z0-9])\b/g, '{$1}')
-      .replace(/\bo([0-9])\b/g, '{$1}')
-      // 个别卡把费用写成「～一绿」这类中文，还原成法术力符号
-      .replace(/([～~—–-])\s*([0-9一二三四五六七八九十]+)\s*([白蓝黑红绿])/g,
-        function (_, dash, num, color) {
-          var cn = { '一': '1', '二': '2', '两': '2', '三': '3', '四': '4', '五': '5', '六': '6', '七': '7', '八': '8', '九': '9', '十': '10' };
-          var col = { '白': 'W', '蓝': 'U', '黑': 'B', '红': 'R', '绿': 'G' }[color];
-          var n = cn[num] || num;
-          return dash + '{' + n + '}{' + col + '}';
-        });
+      .replace(/\bo([0-9])\b/g, '{$1}');
   }
 
-  /* 法术力符号：不依赖 mana-font，也不克隆原文节点——
-   * 站点面板本身不解析 {X}，没有符号元素可用，所以自己画一个小圆徽章。
-   * 纯内联样式，任何环境都能显示，不会出现字体没加载变成空白/方框。 */
-  var MS_COLOR = {
-    W: ['#F6EBD0', '#4A3A1C'], U: ['#B9DCF2', '#123A5C'], B: ['#45403C', '#F2E9DA'],
-    R: ['#F0A98C', '#4A1B0C'], G: ['#A8C9A0', '#173404'], C: ['#CFC9BC', '#2C2C2A'],
-    S: ['#D7E6F2', '#2C3E50'], E: ['#F2D07A', '#4A3506'], X: ['#CFC9BC', '#2C2C2A'],
-    Y: ['#CFC9BC', '#2C2C2A'], Z: ['#CFC9BC', '#2C2C2A'], T: ['#E7DCC0', '#3A2C0E'],
-    Q: ['#E7DCC0', '#3A2C0E'], P: ['#D9C9A8', '#3A2C0E'], H: ['#D9C9A8', '#3A2C0E'],
-    A: ['#CFC9BC', '#2C2C2A'], L: ['#F2D07A', '#4A3506'], D: ['#CFC9BC', '#2C2C2A']
-  };
-
-  function symEl(code) {
-    var raw = String(code).replace(/[{}]/g, '').trim();
-    var key = raw.toUpperCase().replace(/[\/]/g, '');
-    var svg = (typeof MS_SVG !== 'undefined' && MS_SVG[key]) || null;
-    if (!svg && key.length === 2) {
-      var rev = key.charAt(1) + key.charAt(0);
-      svg = (typeof MS_SVG !== 'undefined' && MS_SVG[rev]) || null;
+  function symImg(code, mode) {
+    var c = String(code).replace(/[{}]/g, '').replace(/\//g, '').toUpperCase();
+    var img = document.createElement('img');
+    img.src = SYM_BASE + c + '.svg';
+    img.alt = '{' + code + '}';
+    img.title = '{' + code + '}';
+    img.setAttribute('draggable', 'false');
+    img.setAttribute('loading', 'lazy');
+    if (mode === 'sheet') {
+      // 与 CardSheet 的 b()/y() 输出一致
+      img.className = 'es-ct-pip';
+      img.width = 15;
+      img.height = 15;
+      img.style.cssText = 'display:inline-block;border:0;vertical-align:-2px';
+    } else {
+      img.style.cssText = 'display:inline-block;height:1em;width:1em;vertical-align:-0.125em;user-select:none';
     }
-
-    var wrap = document.createElement('span');
-    wrap.className = 'eszh-ms';
-    wrap.setAttribute('aria-label', '{' + raw + '}');
-    wrap.style.cssText =
-      'display:inline-block;width:1.05em;height:1.05em;margin:0 .1em;' +
-      'vertical-align:-.16em;line-height:0';
-
-    if (svg) {
-      wrap.innerHTML = svg;
-      var node = wrap.firstChild;
-      if (node && node.tagName && node.tagName.toLowerCase() === 'svg') {
-        node.setAttribute('width', '100%');
-        node.setAttribute('height', '100%');
-        node.style.display = 'block';
-      }
-      return wrap;
-    }
-
-    // 没收录的符号退回文字徽章，保证不出现空白
-    var c = MS_COLOR[key.charAt(0)] || MS_COLOR.C;
-    wrap.textContent = key;
-    wrap.style.cssText =
-      'display:inline-flex;align-items:center;justify-content:center;' +
-      'min-width:.95em;height:.95em;padding:0 .16em;box-sizing:border-box;' +
-      'border-radius:50%;font-size:.8em;font-weight:700;line-height:1;' +
-      'vertical-align:-.12em;margin:0 .08em;background:' + c[0] + ';color:' + c[1] + ';' +
-      'box-shadow:inset 0 0 0 1px rgba(0,0,0,.28)';
-    return wrap;
+    return img;
   }
 
-  // 把中文逐段写回，{T}{G} 一律渲染成上面那种徽章
-  function setRichText(el, text) {
-    text = fixText(text);
+  // 把中文规则文本转成节点：{X} → 符号图；括号提示文字样式与站点一致
+  function buildManaNodes(text, mode) {
     var frag = document.createDocumentFragment();
-    var parts = text.split(/(\{[^}]{1,16}\})/);
-    for (var i = 0; i < parts.length; i++) {
-      var seg = parts[i];
-      if (!seg) continue;
-      if (/^\{[^}]{1,16}\}$/.test(seg)) {
-        frag.appendChild(symEl(seg.slice(1, -1)));
-        continue;
-      }
-      var lines = seg.split('\n');
-      for (var k = 0; k < lines.length; k++) {
-        if (k) frag.appendChild(document.createElement('br'));
-        if (lines[k]) frag.appendChild(document.createTextNode(lines[k]));
-      }
-    }
-    el.textContent = '';
-    el.appendChild(frag);
-  }
+    var lines = fixText(text).split('\n');
+    var remTag = mode === 'sheet' ? 'span' : 'em';
+    var remClass = mode === 'sheet' ? 'es-ct-rem' : 'italic text-text-tertiary';
 
-  // 纯文本节点写入：带换行时替换成 <br>
-  function writeInline(node, text) {
-    text = fixText(text);
-    if (text.indexOf('\n') < 0) { node.nodeValue = text; return; }
-    var frag = document.createDocumentFragment();
-    var lines = text.split('\n');
-    for (var i = 0; i < lines.length; i++) {
-      if (i) frag.appendChild(document.createElement('br'));
-      if (lines[i]) frag.appendChild(document.createTextNode(lines[i]));
-    }
-    if (node.parentNode) node.parentNode.replaceChild(frag, node);
-  }
-
-  // 容器里出现多个面名时，用字号最大的那个判断当前显示的是哪一面
-  function findFaceNameNode(box, faces) {
-    var idxBy = Object.create(null);
-    for (var i = 0; i < faces.length; i++) {
-      if (faces[i].en) idxBy[faces[i].en.toLowerCase()] = i;
-    }
-    var nodes = [];
-    textNodesIn(box, nodes, 80);
-    var best = null, bestSize = -1, bestIdx = -1;
-    for (var k = 0; k < nodes.length; k++) {
-      var t = (nodes[k].nodeValue || '').trim().toLowerCase();
-      if (!(t in idxBy)) continue;
-      var host = nodes[k].parentNode;
-      if (!host || host.nodeType !== 1) host = box;
-      // 跳过不可见的节点（隐藏的正面名、离屏副本），否则会误判成另一面
-      try {
-        if (host.getClientRects && host.getClientRects().length === 0) continue;
-      } catch (e) {}
-      var size = 0;
-      try { size = parseFloat(window.getComputedStyle(host).fontSize) || 0; } catch (e) {}
-      if (size > bestSize) { best = nodes[k]; bestSize = size; bestIdx = idxBy[t]; }
-    }
-    return best ? { node: best, index: bestIdx } : null;
-  }
-
-  function applyOneCard(box) {
-    if (!box || box.getAttribute(CARD_MARK)) return;
-    var nameEl = box.querySelector('b');
-    if (!nameEl) return;
-    var en = (nameEl.textContent || '').trim();
-    if (!en || /[\u4e00-\u9fff]/.test(en)) return;
-    if (en.length > 80) return;
-    box.setAttribute(CARD_MARK, '1');
-
-    var tlEl = box.querySelector('[class*="es-ct-tl"]');
-    var oeEl = box.querySelector('[class*="es-ct-o"]');
-
-    cardZh(en).then(function (faces) {
-      if (!faces) {
-        var tries = parseInt(box.getAttribute('data-eszh-try') || '0', 10);
-        if (tries < 2) {
-          setTimeout(function () {
-            box.removeAttribute(CARD_MARK);
-            box.setAttribute('data-eszh-try', String(tries + 1));
-          }, 1500);
+    function addInline(parent, s) {
+      var re = /(\{[^{}]{1,24}\})|(（[^（）]{1,600}）|\([^()]{1,600}\))/g;
+      var last = 0, m;
+      while ((m = re.exec(s))) {
+        if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
+        if (m[1]) {
+          parent.appendChild(symImg(m[1].slice(1, -1), mode));
+        } else {
+          var e = document.createElement(remTag);
+          e.className = remClass;
+          var s2 = m[2];
+          e.appendChild(document.createTextNode(s2.charAt(0)));
+          addInline(e, s2.slice(1, -1));
+          e.appendChild(document.createTextNode(s2.charAt(s2.length - 1)));
+          parent.appendChild(e);
         }
-        return;
+        last = re.lastIndex;
       }
-      var hit = findFaceNameNode(box, faces);
-      var bodyTxt = oeEl ? oeEl.textContent : '';
-      var f = pickFace(faces);
-      if (DBG.on) {
-        DBG.last = '卡面 ' + en + ' ｜面 ' + (hit ? hit.index : '-') + '/' + faces.length +
-          ' ｜title=' + String(hit ? hit.node.nodeValue : nameEl.textContent).slice(0, 18) +
-          ' ｜type=' + String(tlEl ? tlEl.textContent : '-').slice(0, 22) +
-          ' ｜正文=' + String(bodyTxt).replace(/\s+/g, ' ').slice(0, 22) +
-          ' → ' + (f ? f.zh : '未选');
-        DBG.show();
+      if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
+    }
+
+    for (var i = 0; i < lines.length; i++) {
+      if (mode === 'sheet') {
+        var p = document.createElement('p');
+        addInline(p, lines[i]);
+        frag.appendChild(p);
+      } else {
+        if (i) frag.appendChild(document.createElement('br'));
+        addInline(frag, lines[i]);
       }
-      if (!f || !f.zh) return;
-      // 标题：优先改「可见且字号最大的面名节点」，再把 b 也一并改掉
-      if (hit && hit.node.nodeValue !== f.zh) hit.node.nodeValue = f.zh;
-      if (nameEl.parentNode && nameEl.textContent !== f.zh) nameEl.textContent = f.zh;
-      if (tlEl && f.ztype) tlEl.textContent = f.ztype;
-      if (oeEl && f.ztext) setRichText(oeEl, f.ztext);
-      var fhs = box.querySelectorAll('[class*="es-ct-fh"]');
-      if (fhs.length > 1 && f.zflavor) fhs[fhs.length - 1].textContent = f.zflavor;
+    }
+    return frag;
+  }
+
+  function setOracle(el, zhText, mode) {
+    if (!el) return;
+    // 只重建文本/符号，保留容器本身（React 管理的节点）
+    try {
+      el.textContent = '';
+      el.appendChild(buildManaNodes(zhText, mode));
+      el.setAttribute('data-eszh-zh', '1');
+    } catch (e) {}
+  }
+
+  // 只改文本节点，不增删元素（React 重渲染更安全）
+  function setPlainText(el, text) {
+    if (!el) return;
+    try {
+      var tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+      var first = tw.nextNode();
+      if (!first) { el.appendChild(document.createTextNode(text)); return; }
+      first.nodeValue = text;
+      var n;
+      while ((n = tw.nextNode())) n.nodeValue = '';
+    } catch (e) {}
+  }
+
+  /* ---- DOM 识别与替换 ---- */
+
+  function textOf(el) {
+    return String((el && el.textContent) || '').replace(/\s+/g, ' ').trim();
+  }
+  function hasCJK(s) { return /[\u4e00-\u9fff]/.test(String(s || '')); }
+
+  var TYPE_RE = /^(?:(?:Basic|Snow|Legendary|World|Ongoing|Elite|Host|Token)\s+)*(Instant|Sorcery|Enchantment|Artifact|Creature|Land|Planeswalker|Battle|Tribal|Conspiracy|Scheme|Vanguard|Phenomenon|Plane|Dungeon)\b/i;
+  function isTypeLine(t) {
+    t = String(t || '').trim();
+    return !!t && t.length <= 64 && TYPE_RE.test(t);
+  }
+
+  // 在 root 里找「文本整串等于 enName」的最内层元素（名称 / 类型等）
+  function findTextEl(root, enName, exclude) {
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var n;
+    var low = String(enName).toLowerCase();
+    while ((n = walker.nextNode())) {
+      var v = (n.nodeValue || '').replace(/\s+/g, ' ').trim();
+      if (!v || v.toLowerCase() !== low) continue;
+      var p = n.parentElement;
+      if (!p || (exclude && exclude.contains(p))) continue;
+      return p;
+    }
+    return null;
+  }
+
+  function findTypeEl(root, oracle) {
+    var list = root.querySelectorAll('div, span, p');
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (oracle && (oracle === el || oracle.contains(el))) continue;
+      if (el.children && el.children.length > 3) continue;
+      var t = textOf(el);
+      if (isTypeLine(t)) {
+        var inner = false;
+        for (var k = 0; k < el.children.length; k++) {
+          if (isTypeLine(textOf(el.children[k]))) { inner = true; break; }
+        }
+        if (!inner) return el;
+      }
+    }
+    return null;
+  }
+
+  // 查中文并按「面」写入
+  function translateFace(enName, apply) {
+    if (!enName || hasCJK(enName)) return;
+    cardZh(enName).then(function (z) {
+      if (!z || !z.name) return;
+      try { apply(z); } catch (e) {}
     });
   }
 
-  /* ---- 结构启发：不认类名，靠「类型行」这个排版特征定位卡面 ---- */
+  /* ---- 面 1：CardPreview（预览浮层） ---- */
+  function applyPreview(region) {
+    var oracle = region.querySelector('[data-testid="card-detail-oracle"]');
+    if (!oracle) return;
+    // 名称：优先从 aria-label="NAME details" 取，再退到第一个 .font-display
+    var label = region.getAttribute('aria-label') || '';
+    var en = label.replace(/\s*details\s*$/i, '').trim();
+    var nameEl = en ? findTextEl(region, en, oracle) : null;
+    if (!nameEl) nameEl = region.querySelector('span.font-display');
+    if (!nameEl) return;
 
-  var TYPE_RE = /^(?:(?:Basic|Snow|Legendary|World|Ongoing|Elite|Host|Token)\s+)*(Instant|Sorcery|Enchantment|Artifact|Creature|Land|Planeswalker|Battle|Tribal|Conspiracy|Scheme|Vanguard|Phenomenon|Plane|Dungeon)\b/i;
-  var TYPE_SEEN = typeof WeakSet === 'function' ? new WeakSet() : null;
+    var enName = textOf(nameEl);
+    if (!enName || hasCJK(enName)) return;                       // 已翻过
+    if (oracle.getAttribute('data-eszh-src') === enName) return; // 已处理过同一面
 
-  function isTypeLine(text) {
-    var t = (text || '').trim();
-    if (!t || t.length > 64) return false;
-    return TYPE_RE.test(t);
+    var typeEl = findTypeEl(region, oracle);
+    DBG.seen++;
+    DBG.last = '预览 ' + enName;
+    DBG.show();
+
+    translateFace(enName, function (z) {
+      if (!document.contains(nameEl)) return;
+      if (hasCJK(textOf(nameEl))) return;
+      setPlainText(nameEl, z.name);
+      if (typeEl && z.type) setPlainText(typeEl, z.type);
+      if (z.text) setOracle(oracle, z.text, 'preview');
+      oracle.setAttribute('data-eszh-src', enName);
+    });
   }
 
-  function textNodesIn(el, out, limit) {
-    var tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
-    var n, i = 0;
-    while ((n = tw.nextNode())) {
-      if (!n.nodeValue || !n.nodeValue.trim()) continue;
-      out.push(n);
-      if (++i > (limit || 120)) break;
-    }
-    return out;
+  /* ---- 面 2：CardSheet（详情弹层） ---- */
+  function applySheet(sheet) {
+    var nameEl = sheet.querySelector('.es-cs-h1 h2');
+    var oracle = sheet.querySelector('.es-ct-o');
+    if (!nameEl || !oracle) return;
+
+    var enName = textOf(nameEl);
+    if (!enName || hasCJK(enName)) return;
+    if (oracle.getAttribute('data-eszh-src') === enName) return;
+
+    var typeEl = sheet.querySelector('.es-cs-tl');
+    DBG.seen++;
+    DBG.last = '详情 ' + enName;
+    DBG.show();
+
+    translateFace(enName, function (z) {
+      if (!document.contains(nameEl)) return;
+      if (hasCJK(textOf(nameEl))) return;
+      setPlainText(nameEl, z.name);
+      if (typeEl && z.type) setPlainText(typeEl, z.type);
+      if (z.text) setOracle(oracle, z.text, 'sheet');
+      oracle.setAttribute('data-eszh-src', enName);
+    });
   }
 
-  // 标题可能不在同一个容器里（例如类型+正文在子块、标题在外层），
-  // 逐层向上找一个「含可见面名」的祖先来改标题
-  function replaceTitleNear(tn, faces, zhName) {
-    var el = tn.parentNode;
-    for (var up = 0; up < 3 && el && el.nodeType === 1; up++) {
-      var h = findFaceNameNode(el, faces);
-      if (h && h.node.nodeValue !== zhName) { h.node.nodeValue = zhName; return true; }
-      el = el.parentElement;
-    }
-    return false;
-  }
+  /* ---- 面 3：旧版 .es-ct（聊天卡牌小图，带 title 时才有名称） ---- */
+  function applyClassic(box) {
+    if (!box) return;
+    var nameEl = box.querySelector('.es-ct-fh b');
+    if (!nameEl) return;
+    var oracle = box.querySelector('.es-ct-o');
+    if (!oracle) return;
 
-  function cardPassHeuristic(root) {
-    var nodes = [];
-    textNodesIn(root, nodes, 80);
-    for (var i = 0; i < nodes.length; i++) {
-      var tn = nodes[i];
-      if (!isTypeLine(tn.nodeValue)) continue;
-      if (DBG.on) { DBG.type++; DBG.show(); }
+    var enName = textOf(nameEl);
+    if (!enName || hasCJK(enName)) return;
+    if (oracle.getAttribute('data-eszh-src') === enName) return;
 
-      var box = tn.parentNode;
-      for (var up = 0; up < 4 && box && box.parentNode; up++) {
-        if (box.textContent && box.textContent.trim().length > tn.nodeValue.trim().length + 24) break;
-        box = box.parentNode;
-      }
-      if (!box || box.nodeType !== 1) continue;
-      if (TYPE_SEEN && TYPE_SEEN.has(tn)) continue;
+    var typeEl = box.querySelector('.es-ct-tl');
+    DBG.seen++;
+    DBG.last = '旧版 ' + enName;
+    DBG.show();
 
-      var inner = [];
-      textNodesIn(box, inner, 60);
-      var idx = inner.indexOf(tn);
-      if (idx < 0) continue;   // idx===0 也要处理：类型行就是容器第一行时标题在外层
-
-      // 卡名只在「类型行的前一个兄弟块」里找，避免抓到另一面的名字
-      var nameNode = null;
-      var scope = tn.parentNode && tn.parentNode.previousElementSibling;
-      if (scope) {
-        var scoped = [];
-        textNodesIn(scope, scoped, 20);
-        for (var q = scoped.length - 1; q >= 0; q--) {
-          var qt = scoped[q].nodeValue.trim();
-          if (qt.length && qt.length <= 80 && /[A-Za-z]{2}/.test(qt) && !/^\{|^\d+\s*\/\s*\d+$/.test(qt)) {
-            nameNode = scoped[q];
-            break;
-          }
-        }
-      }
-      if (!nameNode) {
-        for (var k = idx - 1; k >= 0; k--) {
-          var t = inner[k].nodeValue.trim();
-          if (t.length && t.length <= 80 && /[A-Za-z]{2}/.test(t) && !/^\{|^\d+\s*\/\s*\d+$/.test(t)) {
-            nameNode = inner[k];
-            break;
-          }
-        }
-      }
-      // 标题常常在类型块之外（外层容器里），再往外一层找
-      if (!nameNode) {
-        var outer = box.parentElement || box;
-        var cands = [];
-        textNodesIn(outer, cands, 80);
-        for (var c = cands.length - 1; c >= 0; c--) {
-          var cn2 = cands[c];
-          if (cn2 === tn) continue;
-          if (!(cn2.compareDocumentPosition(tn) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
-          var ct = cn2.nodeValue.trim();
-          if (ct.length && ct.length <= 80 && /[A-Za-z]{2}/.test(ct) &&
-              !/^\{|^\d+\s*\/\s*\d+$/.test(ct) && !isTypeLine(ct)) {
-            nameNode = cn2;
-            box = outer;
-            break;
-          }
-        }
-      }
-      if (!nameNode) continue;
-      var en = nameNode.nodeValue.trim();
-      if (/[\u4e00-\u9fff]/.test(en)) continue;
-
-      // 规则文本块：类型行元素的下一块（可能夹着符号元素）
-      var oracleEl = null;
-      var tlEl = tn.parentNode;
-      if (tlEl && tlEl.nodeType === 1 && tlEl.nextElementSibling) {
-        var sib = tlEl.nextElementSibling;
-        var st = (sib.textContent || '').replace(/\s+/g, ' ').trim();
-        if (st && st.length < 600 && !/^\d+\s*\/\s*\d+$/.test(st) && !isTypeLine(st)) oracleEl = sib;
-      }
-
-      if (TYPE_SEEN) TYPE_SEEN.add(tn);
-
-      (function (bz, nn, tl, oe) {
-        var key = (nn.nodeValue || '').trim();
-        var typeTxt = (tl.nodeValue || '').trim();
-        cardZh(key).then(function (faces) {
-          if (!faces) return;
-          var hit = findFaceNameNode(bz, faces);
-          var bodyTxt = oe ? oe.textContent : '';
-          var f = pickFace(faces);
-          if (DBG.on) {
-            DBG.last = '结构 ' + key + ' ｜面 ' + (f ? faces.indexOf(f) : '-') + '/' + faces.length +
-              ' ｜title=' + String(hit ? hit.node.nodeValue : nn.nodeValue).slice(0, 16) +
-              ' ｜type=' + String(typeTxt).slice(0, 20) +
-              ' ｜正文=' + String(bodyTxt).replace(/\s+/g, ' ').slice(0, 18) +
-              ' → ' + (f ? f.zh : '未选');
-            DBG.show();
-          }
-          if (!f || !f.zh) return;
-          var titled = replaceTitleNear(tl, faces, f.zh);
-          if (!titled) {
-            if (hit && hit.node.nodeValue !== f.zh) hit.node.nodeValue = f.zh;
-            if (nn.nodeValue !== f.zh) nn.nodeValue = f.zh;
-          }
-          if (tl && f.ztype) tl.nodeValue = f.ztype;
-          if (oe && f.ztext) setRichText(oe, f.ztext);
-        });
-      })(box, nameNode, tn, oracleEl);
-    }
+    translateFace(enName, function (z) {
+      if (!document.contains(nameEl)) return;
+      if (hasCJK(textOf(nameEl))) return;
+      setPlainText(nameEl, z.name);
+      if (typeEl && z.type) setPlainText(typeEl, z.type);
+      if (z.text) setOracle(oracle, z.text, 'sheet');
+      oracle.setAttribute('data-eszh-src', enName);
+    });
   }
 
   function cardPass(root) {
-    if (!root || root.nodeType !== 1) return;
+    if (!root) return;
+    if (root.nodeType !== 1 && root.nodeType !== 9) return;
     if (!DBG.on && !DBG.el) DBG.init();
 
-    var boxes = [];
     try {
-      if (root.matches && root.matches('.es-ct')) boxes.push(root);
-      if (root.querySelectorAll) {
-        var found = root.querySelectorAll('.es-ct');
-        for (var i = 0; i < found.length; i++) boxes.push(found[i]);
+      var i, list;
+      // 预览
+      list = [];
+      if (root.nodeType === 1 && root.matches && root.matches('[data-testid="card-detail-oracle"]')) list.push(root);
+      if (root.querySelectorAll) list = list.concat(Array.prototype.slice.call(root.querySelectorAll('[data-testid="card-detail-oracle"]')));
+      for (i = 0; i < list.length; i++) {
+        var region = list[i].closest('[role="region"]') || list[i].parentElement;
+        if (region) applyPreview(region);
       }
+      // 详情弹层
+      list = [];
+      if (root.nodeType === 1 && root.matches && root.matches('.es-cs')) list.push(root);
+      if (root.querySelectorAll) list = list.concat(Array.prototype.slice.call(root.querySelectorAll('.es-cs')));
+      for (i = 0; i < list.length; i++) applySheet(list[i]);
+      // 旧版 es-ct
+      list = [];
+      if (root.nodeType === 1 && root.matches && root.matches('.es-ct')) list.push(root);
+      if (root.querySelectorAll) list = list.concat(Array.prototype.slice.call(root.querySelectorAll('.es-ct')));
+      for (i = 0; i < list.length; i++) applyClassic(list[i]);
     } catch (e) {}
-    if (DBG.on && boxes.length) { DBG.box += boxes.length; DBG.show(); }
-    for (var j = 0; j < boxes.length; j++) applyOneCard(boxes[j]);
-
-    try { cardPassHeuristic(root); } catch (e) {}
   }
 
   /* ------------------------------ DOM ------------------------------- */
@@ -6104,6 +6054,7 @@
     '[class*="es-dl-name"]',
     '[data-card-name]',
     /* 卡面：名称 / 类型行 / 规则文本 / 风味文字 / 力量防御 —— 整块保持原文 */
+    '[data-testid="card-detail-oracle"]',
     '[class*="es-ct-o"]',
     '[class*="es-ct-tl"]',
     '[class*="es-ct-na"]',
@@ -6175,6 +6126,12 @@
     if (!root) return;
     if (root.nodeType === 3) {
       if (!shouldSkip(root.parentNode)) walkTextNode(root);
+      // React 改文字（例如翻面后整块文字更新）不一定换节点，这里兜住
+      try {
+        var host = root.parentElement && root.parentElement.closest &&
+          root.parentElement.closest('[role="region"], .es-cs, .es-ct');
+        if (host) cardPass(host);
+      } catch (e) {}
       return;
     }
     if (root.nodeType !== 1) return;
@@ -6216,6 +6173,12 @@
       if (!n.isConnected) continue;
       if (n.nodeType === 3) {
         if (!shouldSkip(n.parentNode)) walkTextNode(n);
+        // 卡面：React 只改文字不换节点（翻面、换牌）时也要重新识别
+        try {
+          var host = n.parentElement && n.parentElement.closest &&
+            n.parentElement.closest('[role="region"], .es-cs, .es-ct');
+          if (host) cardPass(host);
+        } catch (e) {}
       } else {
         walk(n);
       }
