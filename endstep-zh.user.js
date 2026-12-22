@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.5.1
+// @version      1.6.0
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -5537,7 +5537,7 @@
     return null;
   }
 
-  try { window.__eszhVer = '1.5.1'; } catch (e) {}
+  try { window.__eszhVer = '1.6.0'; } catch (e) {}
 
   /* ------------------- 卡面词典（mtgch 中文 / Scryfall 兜底） ------------------- */
 
@@ -6051,6 +6051,233 @@
       if (root.querySelectorAll) list = list.concat(Array.prototype.slice.call(root.querySelectorAll('.es-ct')));
       for (i = 0; i < list.length; i++) applyClassic(list[i]);
     } catch (e) {}
+    try { translateLog(root); } catch (e) {}
+  }
+
+  /* ------------------------- 对局日志（Log 面板） ------------------------- */
+
+  /*
+   * 日志行来自服务端 message 字段，渲染方式（GameView 的 xr 组件）：
+   *   <span class="gl-line"><span>HakureiZ played </span><button class="gl-card-name">X</button><span>.</span></span>
+   * 卡名是独立按钮（悬停看卡面），所以按「文字段 + 卡名占位符」整行匹配规则，
+   * 再就地写回文字节点；卡名按钮单独查卡库翻成中文（保留按钮，悬停照常可用）。
+   * 标题：.gl-turn（gl-turn-num / gl-turn-owner）、.gl-phase。
+   * 卡牌规则文本行（含法术力符号图）不处理，保持英文。
+   */
+
+  var LOG_ZONES = {
+    Library: '牌库', Hand: '手牌', Battlefield: '战场', Graveyard: '坟墓场',
+    Exile: '流放区', Stack: '堆叠', Command: '统帅区', Sideboard: '备牌区'
+  };
+  var LOG_PHASES = {
+    UNTAP: '重置步骤', UPKEEP: '维持', DRAW: '抓牌步骤', MAIN1: '主阶段一', MAIN2: '主阶段二',
+    COMBAT_BEGIN: '战斗开始', BEGIN_COMBAT: '战斗开始',
+    COMBAT_DECLARE_ATTACKERS: '宣告攻击者', COMBAT_DECLARE_BLOCKERS: '宣告阻挡者',
+    COMBAT_FIRST_STRIKE_DAMAGE: '先攻伤害', COMBAT_DAMAGE: '战斗伤害', COMBAT_END: '战斗结束',
+    END_OF_TURN: '结束步骤', END: '结束步骤', CLEANUP: '清理步骤',
+    PRECOMBAT_MAIN: '主阶段一', POSTCOMBAT_MAIN: '主阶段二'
+  };
+
+  function logZone(z) { return LOG_ZONES[z] || z; }
+
+  // 整行规则：输入是带 \u0001n\u0001 卡名占位符的英文，输出中文（同样占位符）
+  function logRules(s) {
+    var out = s;
+    var Z = '(Library|Hand|Battlefield|Graveyard|Exile|Stack|Command|Sideboard)';
+
+    // 区域移动：<牌/一张牌>: A -> B
+    out = out.replace(new RegExp('^(.+?): ' + Z + ' -> ' + Z + '$'), function (m, who, a, b) {
+      if (who === 'a card') who = '一张牌';
+      return who + '：' + logZone(a) + ' → ' + logZone(b);
+    });
+
+    out = out.replace(/^Game started\. (.+) goes first\.$/, '游戏开始。$1 先手。');
+    out = out.replace(/^(.+) chose to mulligan\.?$/, '$1 选择调度。');
+    out = out.replace(/^(.+) shuffled their library\.?$/, '$1 洗牌。');
+    out = out.replace(/^(.+) mulliganed to (\d+)\.?$/, '$1 调度到 $2 张。');
+    out = out.replace(/^(.+) keeps (\d+) cards? after (\d+) mulligans?\.?$/, '$1 调度 $3 次后保留 $2 张。');
+    out = out.replace(/^(.+) keeps (\d+) cards?\.?$/, '$1 保留 $2 张。');
+    out = out.replace(/^(.+) kept (\d+)\.?$/, '$1 保留 $2 张。');
+    out = out.replace(/^(.+) has kept a hand of (\d+) cards?\.?$/, '$1 保留了 $2 张手牌。');
+
+    out = out.replace(/^(.+?) played (.+)$/, '$1 打出 $2');
+    out = out.replace(/^(.+?) cast (.+?)( targeting)?$/, function (m, a, b, ct) {
+      return a + ' 施放 ' + b + (ct ? '，指定目标' : '');
+    });
+    out = out.replace(/^(.+?) activated (.+?)( targeting)?$/, function (m, a, b, ct) {
+      return a + ' 起动 ' + b + (ct ? '，指定目标' : '');
+    });
+    out = out.replace(/^(.+?) triggered (.+?)( targeting)?$/, function (m, a, b, ct) {
+      return a + ' 触发 ' + b + (ct ? '，指定目标' : '');
+    });
+    out = out.replace(/^(.+?) declared (\d+) attackers?$/, '$1 宣告 $2 个攻击者');
+    out = out.replace(/^(.+?) declared (\d+) blockers?$/, '$1 宣告 $2 个阻挡者');
+
+    out = out.replace(/^(.+)'s life: (\d+) -> (\d+)$/, '$1 的生命：$2 → $3');
+    out = out.replace(/^(.+) deals (\d+) combat damage to (.+?)\.$/, '$1 对 $3 造成 $2 点战斗伤害。');
+    out = out.replace(/^(.+) got (\d+) \+1\/\+1 counter\(s\) \((\d+) total\)$/, '$1 获得 $2 个 +1/+1 指示物（共 $3 个）');
+    out = out.replace(/^(.+) phased out$/, '$1 移出相位。');
+    out = out.replace(/^(.+) phased in$/, '$1 回到相位。');
+    out = out.replace(/^(.+) took back their last action$/, '$1 撤销了上一步操作');
+    out = out.replace(/^(.+) surveiled \((\d+) to (top|graveyard)\)$/, function (m, a, n, where) {
+      return a + ' 刺探 ' + n + ' 张（置入' + (where === 'top' ? '牌库顶' : '坟墓场') + '）';
+    });
+    out = out.replace(/^(.+) enters tapped\.?$/, '$1 横置进场。');
+    out = out.replace(/^Combat ended$/, '战斗结束');
+    out = out.replace(/^Send countered spell to Graveyard$/, '将已被反击的咒语置入坟墓场');
+    out = out.replace(/^(.+?) milled (.+?) and (.+?)\.$/, '$1 磨掉 $2 和 $3。');
+    out = out.replace(/^(.+?) draws? a card\.?$/, '$1 抓一张牌。');
+    out = out.replace(/^(.+) removed from stack$/, '$1 离开堆叠');
+    out = out.replace(/^removed from stack$/, '离开堆叠');
+
+    // 方括号标注
+    out = out.replace(/\[Zone Changer: (.+?)\]/g, '[区域变更：$1]');
+    out = out.replace(/\[Attacker: (.+?)\]/g, '[攻击者：$1]');
+    out = out.replace(/\[Phase: (.+?)\]/g, '[阶段：$1]');
+    out = out.replace(/\[Targeting: (.+?)\]/g, '[目标：$1]');
+    out = out.replace(/\[Card: (.+?)\]/g, '[牌：$1]');
+    out = out.replace(/\[Activator: (.+?)\]/g, '[起动者：$1]');
+    out = out.replace(/\[SpellAbility: (.+?)\]/g, '[异能：$1]');
+
+    // 行尾英文句号 → 中文句号（只对已改出中文的行生效）
+    if (out !== s) out = out.replace(/\.\s*$/, '。');
+
+    return out;
+  }
+
+  // 把所有文本节点改成 text（第一个拿文字，其余清空），不增删节点
+  function setAllText(el, text) {
+    if (!el) return;
+    try {
+      var tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+      var first = tw.nextNode();
+      if (!first) return;
+      if (first.nodeValue === text && !tw.nextNode()) return;
+      first.nodeValue = text;
+      var tw2 = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+      var n, skipped = false;
+      while ((n = tw2.nextNode())) {
+        if (!skipped) { skipped = true; continue; }
+        n.nodeValue = '';
+      }
+    } catch (e) {}
+  }
+
+  function eachEl(root, sel, fn) {
+    try {
+      if (root.nodeType === 1 && root.matches && root.matches(sel)) fn(root);
+      if (root.querySelectorAll) {
+        var list = root.querySelectorAll(sel);
+        for (var i = 0; i < list.length; i++) fn(list[i]);
+      }
+    } catch (e) {}
+  }
+
+  // 一条日志行：文字段 + 卡名按钮（占位符 \u0001n\u0001），整行过规则后写回
+  function translateLogLine(lineEl) {
+    if (!lineEl) return;
+    var gaps = [[]], btns = 0, hasImg = false;
+    (function visit(node) {
+      for (var c = node.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) {
+          gaps[gaps.length - 1].push(c);
+        } else if (c.nodeType === 1) {
+          var tag = c.tagName;
+          if (tag === 'IMG') { hasImg = true; }
+          else if (c.classList && (c.classList.contains('gl-card-name') || c.classList.contains('gl-card-name-static'))) {
+            btns++; gaps.push([]);
+          } else visit(c);
+        }
+      }
+    })(lineEl);
+    if (hasImg) return; // 含法术力符号 → 卡牌规则文本行，不处理
+
+    var en = '';
+    for (var i = 0; i < gaps.length; i++) {
+      if (i) en += '\u0001' + (i - 1) + '\u0001';
+      for (var k = 0; k < gaps[i].length; k++) en += gaps[i][k].nodeValue;
+    }
+    en = en.replace(/\s+/g, ' ').trim();
+    if (!en || hasCJK(en)) return;
+
+    var zh = logRules(en);
+    if (!zh || zh === en) return;
+
+    var arr = [], last = 0, m, ok = true;
+    var re = /\u0001(\d+)\u0001/g;
+    while ((m = re.exec(zh))) {
+      arr.push(zh.slice(last, m.index));
+      if (Number(m[1]) !== arr.length - 1) { ok = false; break; }
+      last = re.lastIndex;
+    }
+    if (!ok) return;
+    arr.push(zh.slice(last));
+    if (arr.length !== gaps.length) return;
+    for (i = 0; i < gaps.length; i++) {
+      if (arr[i] && !gaps[i].length) return; // 有字没地方写 → 放弃整行
+    }
+    for (i = 0; i < gaps.length; i++) {
+      var nodes = gaps[i];
+      if (!nodes.length) continue;
+      nodes[0].nodeValue = arr[i];
+      for (var q = 1; q < nodes.length; q++) nodes[q].nodeValue = '';
+    }
+  }
+
+  function translateLog(root) {
+    if (!root || (root.nodeType !== 1 && root.nodeType !== 9)) return;
+    try {
+      // 回合标题
+      eachEl(root, '.gl-turn', function (el) {
+        var num = el.querySelector('.gl-turn-num');
+        if (num) {
+          var t = textOf(num);
+          if (/^T(\d+|\?)$/.test(t)) setAllText(num, '第 ' + t.slice(1) + ' 回合');
+        }
+        var own = el.querySelector('.gl-turn-owner');
+        if (own) {
+          var s = textOf(own);
+          var z = '';
+          if (s === 'Your turn') z = '你的回合';
+          else if (s === "Opponent's turn") z = '对手的回合';
+          else if (/^(.+)'s turn$/.test(s)) z = s.replace(/^(.+)'s turn$/, '$1 的回合');
+          if (z) setAllText(own, z);
+        }
+      });
+      // 阶段标签
+      eachEl(root, '.gl-phase', function (el) {
+        if (el.getAttribute('data-eszh-ph')) return;
+        var span = el.querySelector('span') || el;
+        var t = textOf(span);
+        if (!t || hasCJK(t)) return;
+        var z = LOG_PHASES[t.toUpperCase()] || LOG_PHASES[t.replace(/\s+/g, '_').toUpperCase()];
+        if (z) { setAllText(span, z); el.setAttribute('data-eszh-ph', '1'); }
+      });
+      // 事件行
+      eachEl(root, '.gl-line', translateLogLine);
+      // 行内 / 其他位置的卡名按钮
+      eachEl(root, '.gl-card-name, .gl-card-name-static', function (b) {
+        if (b.getAttribute('data-eszh-nm')) return;
+        var en = textOf(b);
+        if (!en || hasCJK(en)) return;
+        b.setAttribute('data-eszh-nm', '1');
+        cardZh(en).then(function (z) {
+          if (!z || !z.name) return;
+          if (!document.contains(b)) return;
+          if (!hasCJK(textOf(b))) setAllText(b, z.name);
+        });
+      });
+      // 行内细节
+      eachEl(root, '.gl-detail', function (d) {
+        try {
+          var tw = document.createTreeWalker(d, NodeFilter.SHOW_TEXT, null);
+          var n;
+          while ((n = tw.nextNode())) {
+            if (n.nodeValue.indexOf('Discarded:') >= 0) n.nodeValue = n.nodeValue.replace('Discarded:', '弃置：');
+          }
+        } catch (e) {}
+      });
+    } catch (e) {}
   }
 
   /* ------------------------------ DOM ------------------------------- */
@@ -6074,6 +6301,9 @@
     '[class*="es-dl-name"]',
     '[data-card-name]',
     /* 卡面：名称 / 类型行 / 规则文本 / 风味文字 / 力量防御 —— 整块保持原文 */
+    '[class*="gl-line"]',
+    '[class*="gl-phase"]',
+    '[class*="gl-turn"]',
     '[data-testid="card-detail-oracle"]',
     '[class*="es-ct-o"]',
     '[class*="es-ct-tl"]',
@@ -6149,7 +6379,7 @@
       // React 改文字（例如翻面后整块文字更新）不一定换节点，这里兜住
       try {
         var host = root.parentElement && root.parentElement.closest &&
-          root.parentElement.closest('[role="region"], .es-cs, .es-ct');
+          root.parentElement.closest('[role="region"], .es-cs, .es-ct, [role="log"]');
         if (host) cardPass(host);
       } catch (e) {}
       return;
@@ -6196,7 +6426,7 @@
         // 卡面：React 只改文字不换节点（翻面、换牌）时也要重新识别
         try {
           var host = n.parentElement && n.parentElement.closest &&
-            n.parentElement.closest('[role="region"], .es-cs, .es-ct');
+            n.parentElement.closest('[role="region"], .es-cs, .es-ct, [role="log"]');
           if (host) cardPass(host);
         } catch (e) {}
       } else {
