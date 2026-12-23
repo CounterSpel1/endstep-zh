@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.6.0
+// @version      1.7.0
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -5537,7 +5537,7 @@
     return null;
   }
 
-  try { window.__eszhVer = '1.6.0'; } catch (e) {}
+  try { window.__eszhVer = '1.7.0'; } catch (e) {}
 
   /* ------------------- 卡面词典（mtgch 中文 / Scryfall 兜底） ------------------- */
 
@@ -5560,7 +5560,7 @@
   var MTGCH_API = 'https://mtgch.com/api/v1/result?q=';
   var SCRY_API = 'https://api.scryfall.com/cards/search?unique=prints&q=';
   var SYM_BASE = 'https://svgs.scryfall.io/card-symbols/';
-  var CARD_KEY = 'eszh:card4:';
+  var CARD_KEY = 'eszh:card5:';
   var CARD_MEM = Object.create(null);
   var CARD_PENDING = Object.create(null);
 
@@ -5650,7 +5650,8 @@
       name: zhNameOf(c, isSingle),
       type: c.zhs_type_line || c.atomic_translated_type || '',
       text: c.zhs_text || c.atomic_translated_text || '',
-      flavor: c.zhs_flavor_text || c.atomic_translated_flavor_text || ''
+      flavor: c.zhs_flavor_text || c.atomic_translated_flavor_text || '',
+      enText: String(c.oracle_text || '')
     };
   }
 
@@ -6173,36 +6174,30 @@
     } catch (e) {}
   }
 
-  // 一条日志行：文字段 + 卡名按钮（占位符 \u0001n\u0001），整行过规则后写回
-  function translateLogLine(lineEl) {
-    if (!lineEl) return;
-    var gaps = [[]], btns = 0, hasImg = false;
+  // 收集一行：文字段 + 卡名按钮（btn）与法术力符号图（img）
+  function logCollect(lineEl) {
+    var gaps = [[]], tokens = [];
     (function visit(node) {
       for (var c = node.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 3) {
           gaps[gaps.length - 1].push(c);
         } else if (c.nodeType === 1) {
           var tag = c.tagName;
-          if (tag === 'IMG') { hasImg = true; }
-          else if (c.classList && (c.classList.contains('gl-card-name') || c.classList.contains('gl-card-name-static'))) {
-            btns++; gaps.push([]);
+          if (tag === 'IMG') {
+            tokens.push({ type: 'img', code: symCodeOfImg(c) });
+            gaps.push([]);
+          } else if (c.classList && (c.classList.contains('gl-card-name') || c.classList.contains('gl-card-name-static'))) {
+            tokens.push({ type: 'btn', el: c, name: textOf(c) });
+            gaps.push([]);
           } else visit(c);
         }
       }
     })(lineEl);
-    if (hasImg) return; // 含法术力符号 → 卡牌规则文本行，不处理
+    return { gaps: gaps, tokens: tokens };
+  }
 
-    var en = '';
-    for (var i = 0; i < gaps.length; i++) {
-      if (i) en += '\u0001' + (i - 1) + '\u0001';
-      for (var k = 0; k < gaps[i].length; k++) en += gaps[i][k].nodeValue;
-    }
-    en = en.replace(/\s+/g, ' ').trim();
-    if (!en || hasCJK(en)) return;
-
-    var zh = logRules(en);
-    if (!zh || zh === en) return;
-
+  // 按占位符模板写回（只含卡名按钮的情况）
+  function applyPlaceholderTemplate(gaps, zh) {
     var arr = [], last = 0, m, ok = true;
     var re = /\u0001(\d+)\u0001/g;
     while ((m = re.exec(zh))) {
@@ -6210,11 +6205,11 @@
       if (Number(m[1]) !== arr.length - 1) { ok = false; break; }
       last = re.lastIndex;
     }
-    if (!ok) return;
+    if (!ok) return false;
     arr.push(zh.slice(last));
-    if (arr.length !== gaps.length) return;
-    for (i = 0; i < gaps.length; i++) {
-      if (arr[i] && !gaps[i].length) return; // 有字没地方写 → 放弃整行
+    if (arr.length !== gaps.length) return false;
+    for (var i = 0; i < gaps.length; i++) {
+      if (arr[i] && !gaps[i].length) return false;
     }
     for (i = 0; i < gaps.length; i++) {
       var nodes = gaps[i];
@@ -6222,6 +6217,315 @@
       nodes[0].nodeValue = arr[i];
       for (var q = 1; q < nodes.length; q++) nodes[q].nodeValue = '';
     }
+    return true;
+  }
+
+  /* ---------- 卡牌规则文本行：查中英文规则文本，按句对齐后写回 ---------- */
+
+  var LOGTEXT_MEM = Object.create(null);
+  var LOGTEXT_PENDING = Object.create(null);
+
+  // 把 cardZh 的结果整理成 {en, zh, name}（cardZh 里已带 enText）
+  function logCardText(name) {
+    name = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!name) return Promise.resolve(null);
+    if (name in LOGTEXT_MEM) return Promise.resolve(LOGTEXT_MEM[name]);
+    if (LOGTEXT_PENDING[name]) return LOGTEXT_PENDING[name];
+    var p = cardZh(name).then(function (z) {
+      var r = (z && z.enText && z.text) ? { en: z.enText, zh: z.text, name: z.name } : null;
+      LOGTEXT_MEM[name] = r;
+      delete LOGTEXT_PENDING[name];
+      return r;
+    }).catch(function () { LOGTEXT_MEM[name] = null; delete LOGTEXT_PENDING[name]; return null; });
+    LOGTEXT_PENDING[name] = p;
+    return p;
+  }
+
+  function logNormText(s) {
+    return String(s == null ? '' : s)
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201c\u201d]/g, '"')
+      .replace(/[\u2013\u2014]/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // 去掉行尾装饰：removed from stack / [方括号] / (Targeting: ...)
+  function logStripDeco(s) {
+    var suffix = '';
+    var changed = true, m;
+    while (changed) {
+      changed = false;
+      if ((m = /\s*removed from stack\s*$/.exec(s)) && m.index < s.length) {
+        suffix = ' removed from stack' + suffix;
+        s = s.slice(0, m.index);
+        changed = true;
+      }
+      if ((m = /\s*\(Targeting: [^()]{0,160}\)\s*$/.exec(s))) {
+        suffix = ' ' + m[0].trim() + suffix;
+        s = s.slice(0, m.index);
+        changed = true;
+      }
+      if ((m = /\s*\[([^\[\]]{1,120})\]\s*$/.exec(s))) {
+        suffix = ' ' + m[0].trim() + suffix;
+        s = s.slice(0, m.index);
+        changed = true;
+      }
+    }
+    return { core: s.trim(), suffix: suffix.trim() };
+  }
+
+  function stripOuterParen(s) {
+    var t = s.trim();
+    if (t.charAt(0) === '(' && t.charAt(t.length - 1) === ')') return t.slice(1, -1).trim();
+    if (t.charAt(0) === '（' && t.charAt(t.length - 1) === '）') return t.slice(1, -1).trim();
+    return null;
+  }
+
+  // 按顶层句号切句（括号内的句号不切）
+  function splitSentences(s, zh) {
+    var out = [], buf = '', depth = 0;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      buf += ch;
+      if (ch === '(' || ch === '（') depth++;
+      else if (ch === ')' || ch === '）') depth = Math.max(0, depth - 1);
+      var end = false;
+      if (ch === '\n' && depth === 0) end = true;
+      if ((ch === ')' || ch === '）') && depth === 0) {
+        var prevC = buf.charAt(buf.length - 2);
+        if (prevC === '.' || prevC === '。' || prevC === '！' || prevC === '？') end = true;
+      }
+      if (zh) {
+        if ((ch === '。' || ch === '！' || ch === '？') && depth === 0) end = true;
+      } else {
+        if ((ch === '.' || ch === '?' || ch === '!') && depth === 0) {
+          var j = i + 1;
+          while (j < s.length && s.charAt(j) === ' ') j++;
+          if (j >= s.length) end = true;
+          else if (/[A-Z"'(\[]/.test(s.charAt(j))) end = true;
+        }
+      }
+      if (end) { if (buf.trim()) out.push(buf.trim()); buf = ''; }
+    }
+    if (buf.trim()) out.push(buf.trim());
+    return out;
+  }
+
+  // 卡牌自我指代归一：英文 oracle 用 "this land/this creature"，日志里是卡名 → 两边都换成 {self}
+  function logSelfNorm(s, names) {
+    var t = String(s || '');
+    var ns = (names || []).filter(Boolean).slice().sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < ns.length; i++) {
+      try {
+        t = t.split(ns[i]).join('{self}');
+      } catch (e) {}
+    }
+    t = t.replace(/\bthis (land|creature|spell|permanent|artifact|enchantment|token|planeswalker|card|object|aura|equipment|vehicle|saga|battle|wall|source|ability)\b/gi, '{self}');
+    t = t.replace(/\bwhenever\b/gi, 'when');
+    return t.toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
+  function logTokens(s) {
+    var arr = String(s).toLowerCase().replace(/[^a-z0-9{}' ]/g, ' ').split(/\s+/);
+    var seen = Object.create(null), out = [];
+    for (var i = 0; i < arr.length; i++) {
+      var w = arr[i];
+      if (!w || seen[w]) continue;
+      seen[w] = 1; out.push(w);
+    }
+    return out;
+  }
+
+  function logSim(a, b) {
+    var ta = logTokens(a), tb = logTokens(b);
+    if (!ta.length || !tb.length) return 0;
+    var seen = Object.create(null), i, inter = 0;
+    for (i = 0; i < tb.length; i++) seen[tb[i]] = 1;
+    for (i = 0; i < ta.length; i++) if (seen[ta[i]]) inter++;
+    return inter / (ta.length + tb.length - inter);
+  }
+
+  // 把一段英文（行内核心）对到同一张卡的英文/中文规则文本上，返回中文片段；对不上返回 null
+  function matchCoreInOracle(core, enText, zhText, names) {
+    var en = String(enText || ''), zh = String(zhText || '');
+    if (!core || !en || !zh) return null;
+    var coreAll = logSelfNorm(core, names);
+    var enAll = logSelfNorm(en, names);
+    if (coreAll === enAll) return logNormText(zh);
+    // 括号包裹的整段（如基本地「({T}: Add {U}.)」）
+    var cp = stripOuterParen(coreAll), ep = stripOuterParen(enAll), zp = stripOuterParen(zh);
+    if (cp && ep && cp === ep && zp) return zp;
+
+    var enS = splitSentences(en, false), zhS = splitSentences(zh, true);
+    if (!enS.length || enS.length !== zhS.length) return null;
+    var enSN = enS.map(function (x) { return logSelfNorm(x, names); });
+    var coreS = splitSentences(core, false);
+    var picked = [], last = -1, ok = true, i, j, k;
+    for (i = 0; i < coreS.length; i++) {
+      var cs = logSelfNorm(coreS[i], names);
+      if (!cs) { ok = false; break; }
+      var found = -1, best = 0;
+      for (j = last + 1; j < enSN.length; j++) {
+        if (enSN[j] === cs) { found = j; best = 1; break; }
+        var sim = logSim(cs, enSN[j]);
+        if (sim > best && sim >= 0.7) { best = sim; found = j; }
+      }
+      if (found < 0) { ok = false; break; }
+      picked.push(found); last = found;
+    }
+    if (!ok || !picked.length) return null;
+    var pz = [];
+    for (k = 0; k < picked.length; k++) pz.push(zhS[picked[k]]);
+    var joined = pz.join('');
+    // 英文没有括号包裹（如基本地异能）时，去掉中文多出来的外层括号
+    if (String(core).trim().charAt(0) !== '(') {
+      var sp2 = stripOuterParen(joined);
+      if (sp2) joined = sp2;
+    }
+    return joined;
+  }
+
+  // 把中文按 token 顺序切段：返回长度 tokens.length+1 的段数组；找不到 token 返回 null
+  function partitionZh(zh, tokens, zhNames) {
+    var segs = [], pos = 0;
+    for (var ti = 0; ti < tokens.length; ti++) {
+      var tk = tokens[ti], idx = -1, len = 0;
+      if (tk.type === 'img') {
+        var re = /\{([^{}]{1,24})\}/g;
+        re.lastIndex = pos;
+        var m;
+        while ((m = re.exec(zh))) {
+          var code = m[1].replace(/[{}]/g, '').replace(/\//g, '').toUpperCase();
+          if (code === tk.code) { idx = m.index; len = m[0].length; break; }
+        }
+      } else {
+        var nm = zhNames[ti];
+        if (!nm) return null;
+        idx = zh.indexOf(nm, pos);
+        len = nm.length;
+      }
+      if (idx < 0) return null;
+      segs.push(zh.slice(pos, idx));
+      pos = idx + len;
+    }
+    segs.push(zh.slice(pos));
+    return segs;
+  }
+
+  function translateDecoSuffix(sfx) {
+    if (!sfx) return '';
+    return sfx
+      .replace(/removed from stack/g, '离开堆叠')
+      .replace(/\[Zone Changer: ([^\]]+)\]/g, '[区域变更：$1]')
+      .replace(/\[Attacker: ([^\]]+)\]/g, '[攻击者：$1]')
+      .replace(/\[Phase: ([^\]]+)\]/g, '[阶段：$1]')
+      .replace(/\[Targeting: ([^\]]+)\]/g, '[目标：$1]')
+      .replace(/\[Card: ([^\]]+)\]/g, '[牌：$1]')
+      .replace(/\[Activator: ([^\]]+)\]/g, '[起动者：$1]')
+      .replace(/\[SpellAbility: ([^\]]+)\]/g, '[异能：$1]');
+  }
+
+  // 卡牌规则文本行：查卡牌的中英文规则文本，按句匹配后把中文按 token 切回各文字段
+  function oracleTranslate(lineEl, parts, plain) {
+    if (lineEl.getAttribute('data-eszh-busy') === '1' || lineEl.getAttribute('data-eszh-rule-done') === '1') return;
+
+    var deco = logStripDeco(plain);
+    var core = deco.core;
+    if (!core || core.length < 8) return;
+
+    var prefix = false;
+    var tk0 = parts.tokens[0];
+    if (tk0 && tk0.type === 'btn') {
+      var head = tk0.name + ' - ';
+      if (core.indexOf(head) === 0) { prefix = true; core = core.slice(head.length); }
+    }
+
+    // 候选卡：本行按钮；没有就往前找几行里的按钮（触发事件后的规则文本行常常没有按钮）
+    var cands = [];
+    var push = function (n) {
+      n = String(n || '').replace(/\s+/g, ' ').trim();
+      if (n && n.length <= 80 && cands.indexOf(n) < 0) cands.push(n);
+    };
+    for (var i = 0; i < parts.tokens.length; i++) if (parts.tokens[i].type === 'btn') push(parts.tokens[i].name);
+    if (!cands.length) {
+      var prev = lineEl.previousElementSibling;
+      for (var hop = 0; hop < 10 && prev && cands.length < 5; hop++) {
+        var bs = prev.querySelectorAll ? prev.querySelectorAll('.gl-card-name, .gl-card-name-static') : [];
+        for (var b = bs.length - 1; b >= 0; b--) push(textOf(bs[b]));
+        prev = prev.previousElementSibling;
+      }
+    }
+    if (!cands.length) return;
+
+    lineEl.setAttribute('data-eszh-busy', '1');
+    Promise.all(cands.map(logCardText)).then(function (zlist) {
+      var zhCore = null;
+      for (var c = 0; c < zlist.length; c++) {
+        var z = zlist[c];
+        if (!z) continue;
+        var nm = cands[c] || '';
+        var parts2 = nm.split(',');
+        var names = [nm];
+        if (parts2.length > 1) names.push(parts2[0].trim());
+        zhCore = matchCoreInOracle(core, fixText(z.en), fixText(z.zh), names);
+        if (zhCore) break;
+      }
+      if (!zhCore) { lineEl.removeAttribute('data-eszh-busy'); return; }
+
+      var btnNames = parts.tokens.map(function (t) { return t.type === 'btn' ? t.name : null; });
+      return Promise.all(btnNames.map(function (n) { return n ? cardZh(n) : null; })).then(function (bz) {
+        var zhNames = [], k2;
+        for (k2 = 0; k2 < btnNames.length; k2++) {
+          if (!btnNames[k2]) continue;
+          zhNames[k2] = (bz[k2] && bz[k2].name) || btnNames[k2];
+        }
+        var zhFull = zhCore;
+        if (prefix) zhFull = (zhNames[0] || parts.tokens[0].name) + ' - ' + zhCore;
+        if (deco.suffix) zhFull = zhFull + ' ' + translateDecoSuffix(deco.suffix);
+
+        var segs = partitionZh(zhFull, parts.tokens, zhNames);
+        if (!segs) { lineEl.removeAttribute('data-eszh-busy'); return; }
+        for (var g = 0; g < parts.gaps.length; g++) {
+          if (segs[g] && !parts.gaps[g].length) { lineEl.removeAttribute('data-eszh-busy'); return; }
+        }
+        for (g = 0; g < parts.gaps.length; g++) {
+          var nodes = parts.gaps[g];
+          if (!nodes.length) continue;
+          nodes[0].nodeValue = segs[g];
+          for (var q = 1; q < nodes.length; q++) nodes[q].nodeValue = '';
+        }
+        lineEl.setAttribute('data-eszh-rule-done', '1');
+      });
+    }).catch(function () { lineEl.removeAttribute('data-eszh-busy'); });
+  }
+
+  // 一条日志行：先试整行规则（前 6 类），不行再当卡牌规则文本处理
+  function translateLogLine(lineEl) {
+    if (!lineEl || lineEl.getAttribute('data-eszh-rule-done') === '1') return;
+    var parts = logCollect(lineEl);
+    var gaps = parts.gaps, tokens = parts.tokens, i, k;
+    var plain = '', enTpl = '', hasImg = false;
+    for (i = 0; i < gaps.length; i++) {
+      if (i) {
+        var tk = tokens[i - 1];
+        if (tk.type === 'img') { hasImg = true; plain += '{' + tk.code + '}'; enTpl += '{' + tk.code + '}'; }
+        else { plain += tk.name; enTpl += '\u0001' + (i - 1) + '\u0001'; }
+      }
+      for (k = 0; k < gaps[i].length; k++) { plain += gaps[i][k].nodeValue; enTpl += gaps[i][k].nodeValue; }
+    }
+    plain = plain.replace(/\s+/g, ' ').trim();
+    enTpl = enTpl.replace(/\s+/g, ' ').trim();
+    if (!plain || hasCJK(plain)) return;
+
+    var skipRules = hasImg || /removed from stack\s*$/.test(plain) || plain.length > 70;
+    if (!skipRules) {
+      var zh = logRules(enTpl);
+      if (zh && zh !== enTpl) {
+        if (applyPlaceholderTemplate(gaps, zh)) return;
+      }
+    }
+    oracleTranslate(lineEl, parts, plain);
   }
 
   function translateLog(root) {
