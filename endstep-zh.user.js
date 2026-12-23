@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.7.0
+// @version      1.7.1
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -5537,7 +5537,7 @@
     return null;
   }
 
-  try { window.__eszhVer = '1.7.0'; } catch (e) {}
+  try { window.__eszhVer = '1.7.1'; } catch (e) {}
 
   /* ------------------- 卡面词典（mtgch 中文 / Scryfall 兜底） ------------------- */
 
@@ -6594,6 +6594,8 @@
   // 整块跳过：聊天正文、牌表卡名、输入区、玩家自建内容
   var SKIP_SEL = [
     '[data-eszh-skip]',
+    '[translate="no"]',
+    '[class*="whitespace-pre-wrap"]',
     '[contenteditable=""]',
     '[contenteditable="true"]',
     '[class*="es-msg-line"]',
