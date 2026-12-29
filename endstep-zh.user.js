@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.7.1
+// @version      1.7.2
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -5537,7 +5537,7 @@
     return null;
   }
 
-  try { window.__eszhVer = '1.7.1'; } catch (e) {}
+  try { window.__eszhVer = '1.7.2'; } catch (e) {}
 
   /* ------------------- 卡面词典（mtgch 中文 / Scryfall 兜底） ------------------- */
 
@@ -5793,25 +5793,33 @@
     return (img.getAttribute('alt') || '').replace(/[{}]/g, '').replace(/\//g, '').toUpperCase();
   }
 
-  // 按文档顺序收集：符号 token 序列 + 被 token 分开的「文字节点组」
+  function isRemEl(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.tagName === 'EM') return true;
+    try { if (el.classList && el.classList.contains('es-ct-rem')) return true; } catch (e) {}
+    return false;
+  }
+
+  // 按文档顺序收集：符号 token 序列 + 被 token 分开的「文字节点组」（每个节点带 rem 标记：
+  // 是否位于 <em> / .es-ct-rem 提示文字里 —— 传纪、职业这类多段异能牌要把提示与正文分开，否则全文会被塞进小字号的 em）
   function collectGaps(unit) {
     var tokens = [];
     var gaps = [[]];
-    (function visit(node) {
+    (function visit(node, inRem) {
       for (var c = node.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 3) {
-          gaps[gaps.length - 1].push(c);
+          gaps[gaps.length - 1].push({ node: c, rem: inRem });
         } else if (c.nodeType === 1) {
           var tag = c.tagName;
           if (tag === 'IMG') {
             tokens.push(symCodeOfImg(c));
             gaps.push([]);
           } else if (tag !== 'BR') {
-            visit(c);
+            visit(c, inRem || isRemEl(c));
           }
         }
       }
-    })(unit);
+    })(unit, false);
     return { tokens: tokens, gaps: gaps };
   }
 
@@ -5824,6 +5832,74 @@
       else toks.push(parts[i].replace(/[{}]/g, '').replace(/\//g, '').toUpperCase());
     }
     return { segs: segs, toks: toks };
+  }
+
+  // 中文段按括号提示（（...） 或 (...)）切块，与 DOM 的 rem 结构对齐
+  function splitZhReminders(seg) {
+    var out = [], last = 0, m;
+    var re = /（[^（）]*）|\([^()]*\)/g;
+    while ((m = re.exec(seg))) {
+      if (m.index > last) out.push({ rem: false, text: seg.slice(last, m.index) });
+      out.push({ rem: true, text: m[0] });
+      last = m.index + m[0].length;
+    }
+    if (last < seg.length) out.push({ rem: false, text: seg.slice(last) });
+    return out;
+  }
+
+  function gapBlocks(atoms) {
+    var blocks = [], cur = null;
+    for (var i = 0; i < atoms.length; i++) {
+      var a = atoms[i];
+      if (!cur || cur.rem !== a.rem) { cur = { rem: a.rem, nodes: [] }; blocks.push(cur); }
+      cur.nodes.push(a.node);
+    }
+    return blocks;
+  }
+
+  function setBlockText(nodes, text) {
+    for (var i = 0; i < nodes.length; i++) nodes[i].nodeValue = i === 0 ? text : '';
+  }
+
+  // 同一「文字段」内可能有 提示文字(em) + 正文 混排：按 rem 结构分配，别把正文塞进 em
+  function fillGap(atoms, seg) {
+    if (!atoms.length) return !seg;
+    if (!seg) {
+      for (var z0 = 0; z0 < atoms.length; z0++) atoms[z0].node.nodeValue = '';
+      return true;
+    }
+    var blocks = gapBlocks(atoms);
+    if (blocks.length === 1) {
+      setBlockText(blocks[0].nodes, seg);
+      return true;
+    }
+    var zb = splitZhReminders(seg);
+    if (zb.length === blocks.length) {
+      var ok = true, k;
+      for (k = 0; k < blocks.length; k++) {
+        if (!!blocks[k].rem !== !!zb[k].rem) { ok = false; break; }
+      }
+      if (ok) {
+        for (k = 0; k < blocks.length; k++) setBlockText(blocks[k].nodes, zb[k].text);
+        return true;
+      }
+    }
+    // 相邻同类块数可能不同：按 rem/非 rem 分组后再比
+    var zr = [], zp = [], dr = [], dp = [], i;
+    for (i = 0; i < zb.length; i++) (zb[i].rem ? zr : zp).push(zb[i].text);
+    for (i = 0; i < blocks.length; i++) (blocks[i].rem ? dr : dp).push(blocks[i]);
+    if (zr.length === dr.length && zp.length === dp.length) {
+      for (i = 0; i < dr.length; i++) setBlockText(dr[i].nodes, zr[i]);
+      for (i = 0; i < dp.length; i++) setBlockText(dp[i].nodes, zp[i]);
+      return true;
+    }
+    // 兜底：整段塞进第一个正文节点（尽量别塞进小字号 em）
+    var target = null;
+    for (i = 0; i < atoms.length; i++) { if (!atoms[i].rem) { target = atoms[i].node; break; } }
+    if (!target) target = atoms[0].node;
+    for (i = 0; i < atoms.length; i++) atoms[i].node.nodeValue = '';
+    target.nodeValue = seg;
+    return true;
   }
 
   /*
@@ -5843,10 +5919,7 @@
       if (z.segs[i] && !g.gaps[i].length) return false;
     }
     for (i = 0; i < g.gaps.length; i++) {
-      var nodes = g.gaps[i];
-      if (!nodes.length) continue;
-      nodes[0].nodeValue = z.segs[i];
-      for (var q = 1; q < nodes.length; q++) nodes[q].nodeValue = '';
+      fillGap(g.gaps[i], z.segs[i]);
     }
     return true;
   }
