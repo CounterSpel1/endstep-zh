@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.7.5
+// @version      1.7.6
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -5645,7 +5645,7 @@
     return null;
   }
 
-  try { window.__eszhVer = '1.7.5'; } catch (e) {}
+  try { window.__eszhVer = '1.7.6'; } catch (e) {}
 
   /* ------------------- 卡面词典（mtgch 中文 / Scryfall 兜底） ------------------- */
 
@@ -6011,26 +6011,136 @@
     return true;
   }
 
+  // 中文段是否与 DOM 的符号 / 文字段一一对应（不写入）
+  function gapsMatch(unit, zhText, skipEl) {
+    var g = collectGaps(unit, skipEl);
+    var z = splitZhTokens(zhText);
+    if (g.tokens.length !== z.toks.length) return null;
+    var i;
+    for (i = 0; i < g.tokens.length; i++) {
+      if (g.tokens[i] !== z.toks[i]) return null;
+    }
+    for (i = 0; i < g.gaps.length; i++) {
+      if (z.segs[i] && !g.gaps[i].length) return null;
+    }
+    return { g: g, z: z };
+  }
+
   /*
    * 就地替换文字：只改现有文本节点的 nodeValue，绝不增删节点。
    * React 持有这些节点的引用，删了节点它下次更新就会 removeChild 失败 → 整页崩溃。
    * 前提：中文与英文的 {X} 符号序列一致、每个非空文字段在 DOM 里都有落点；否则不动（保持英文）。
    */
   function fillGaps(unit, zhText, skipEl) {
-    var g = collectGaps(unit, skipEl);
-    var z = splitZhTokens(zhText);
-    if (g.tokens.length !== z.toks.length) return false;
-    var i;
-    for (i = 0; i < g.tokens.length; i++) {
-      if (g.tokens[i] !== z.toks[i]) return false;
-    }
-    for (i = 0; i < g.gaps.length; i++) {
-      if (z.segs[i] && !g.gaps[i].length) return false;
-    }
-    for (i = 0; i < g.gaps.length; i++) {
-      fillGap(g.gaps[i], z.segs[i]);
-    }
+    var m = gapsMatch(unit, zhText, skipEl);
+    if (!m) return false;
+    for (var i = 0; i < m.g.gaps.length; i++) fillGap(m.g.gaps[i], m.z.segs[i]);
     return true;
+  }
+
+  // DOM 里原有的段落间距（单换行 or 空一行），写中文时沿用
+  function domLineSep(el) {
+    try {
+      var g = collectGaps(el, null);
+      for (var i = 0; i < g.gaps.length; i++) {
+        for (var k = 0; k < g.gaps[i].length; k++) {
+          if (g.gaps[i][k].rem) continue;
+          if (/\n[ \t]*\n/.test(g.gaps[i][k].node.nodeValue || '')) return '\n\n';
+        }
+      }
+    } catch (e) {}
+    return '\n';
+  }
+
+  // 中文多出来的行（例如 mtgch 把基本地法术力异能那行也写进规则文本，而站点数据没有这一行）：
+  // 按法术力符号序列把对不上的行丢掉，剩下的行才拿去逐行对齐
+  function dropUnmatchedLines(unit, lines) {
+    var g;
+    try { g = collectGaps(unit, null); } catch (e) { return lines; }
+    var toks = g.tokens.slice(), ti = 0, kept = [];
+    for (var i = 0; i < lines.length; i++) {
+      var lz = splitZhTokens(lines[i]);
+      if (!lz.toks.length) { kept.push(lines[i]); continue; }
+      var p = ti, ok = true;
+      for (var k = 0; k < lz.toks.length; k++) {
+        while (p < toks.length && toks[p] !== lz.toks[k]) p++;
+        if (p >= toks.length) { ok = false; break; }
+        p++;
+      }
+      if (ok) { kept.push(lines[i]); ti = p; }
+    }
+    return kept;
+  }
+
+  function alignZhByTokens(unit, zhText) {
+    var lines = zhText.split('\n');
+    var kept = dropUnmatchedLines(unit, lines);
+    if (kept.length === lines.length) return zhText;
+    return kept.join(domLineSep(unit));
+  }
+
+  /* ---- 鹏洛克等按行渲染的规则文本：忠诚异能行 = 徽章 + 正文 ---- */
+
+  function loyaltyPrefix(s) {
+    var m = /^\s*([+\-−]?)(\d+|X)\s*[:：]\s*/.exec(s);
+    if (!m) return null;
+    return {
+      key: (m[1] === '' || m[1] === '+' ? '+' : '-') + String(m[2]).toUpperCase(),
+      rest: s.slice(m[0].length)
+    };
+  }
+  function loyaltyBadgeKey(el) {
+    if (!el) return null;
+    var m = /^\s*([+\-−]?)(\d+|X)\s+loyalty/i.exec((el.getAttribute && el.getAttribute('aria-label')) || '');
+    if (!m) return null;
+    return (m[1] === '' || m[1] === '+' ? '+' : '-') + String(m[2]).toUpperCase();
+  }
+  function hasContent(el) {
+    if (!el) return false;
+    if (el.querySelector && el.querySelector('img')) return true;
+    return !!textOf(el);
+  }
+
+  /*
+   * 每个徽章行按「+1 / −1 / −6」对应中文行，中文的 "+1：" 前缀去掉（徽章已表示）；
+   * 其余带文字的普通行按顺序分剩下的中文行；空行（站点用 \n\n 拆出来的空 div）直接跳过。
+   * 站点数据可能比 mtgch 少行/多空行，所以不能按「块数 === 行数」硬对齐，也不能兜底把整段塞第一行。
+   */
+  function fillLoyaltyRows(el, zhText) {
+    var wrap = (el.children && el.children.length === 1) ? el.firstElementChild : null;
+    if (!wrap || !wrap.classList || !wrap.classList.contains('flex-col') || !wrap.children.length) return false;
+    var rows = Array.prototype.slice.call(wrap.children);
+    var lines = String(zhText).split('\n').filter(function (s) { return !!s.trim(); });
+    var badgeRows = {}, plainRows = [], i, k;
+    for (i = 0; i < rows.length; i++) {
+      var badge = rows[i].querySelector ? rows[i].querySelector('.wr-loyalty-glyph') : null;
+      if (badge) {
+        k = loyaltyBadgeKey(badge);
+        if (k && !(k in badgeRows)) { badgeRows[k] = rows[i]; continue; }
+      }
+      plainRows.push(rows[i]);
+    }
+    var wrote = 0, rest = [];
+    for (i = 0; i < lines.length; i++) {
+      var pf = loyaltyPrefix(lines[i]);
+      var row = pf ? badgeRows[pf.key] : null;
+      if (row) {
+        var txtEl = row.lastElementChild;
+        if (txtEl && txtEl !== row.firstElementChild && fillGaps(txtEl, pf.rest)) {
+          badgeRows[pf.key] = null; wrote++;
+          continue;
+        }
+      }
+      rest.push(i);
+    }
+    var ri = 0;
+    for (i = 0; i < rest.length; i++) {
+      while (ri < plainRows.length && !hasContent(plainRows[ri])) ri++;
+      if (ri >= plainRows.length) break;
+      if (fillGaps(plainRows[ri], lines[rest[i]])) wrote++;
+      ri++;
+    }
+    return wrote > 0;
   }
 
   function applyOracleInPlace(el, zhText, mode) {
@@ -6044,6 +6154,11 @@
           if (c.nodeType === 1 && c.tagName === 'P') ps.push(c);
         }
         var lines = zhText.split('\n');
+        if (ps.length && ps.length !== lines.length) {
+          // 站点数据与 mtgch 行数不同（多出没显示的基本地法术力异能行等）：按符号序列剔掉多出的行
+          var kept = dropUnmatchedLines(el, lines);
+          if (kept.length === ps.length) lines = kept;
+        }
         if (ps.length && ps.length === lines.length) {
           var ok = true;
           for (var i = 0; i < ps.length; i++) {
@@ -6066,37 +6181,15 @@
         }
         // 行数对不上：整体塞进第一个文字节点，并让容器能显示换行
         if (el.style && el.style.whiteSpace !== 'pre-line') el.style.whiteSpace = 'pre-line';
-        return fillGaps(el, zhText);
+        return fillGaps(el, alignZhByTokens(el, zhText));
       }
 
       // 鹏洛克等按行渲染的规则文本（CardPreview 的 de 组件）：外层 flex-col，每行一个块；
-      // 忠诚异能行 = 徽章 span(.wr-loyalty-glyph) + 正文 span。中文的 "+1：" 前缀是多余的（徽章已表示），
-      // 而且必须分块写回，否则所有异能会挤进第一个徽章旁边的文字里、和图标对不上。
-      if (el.children && el.children.length === 1) {
-        var wrap = el.firstElementChild;
-        if (wrap && wrap.classList && wrap.classList.contains('flex-col') && wrap.children.length) {
-          var zhLines = zhText.split('\n');
-          var blocks = wrap.children;
-          if (blocks.length === zhLines.length) {
-            var okAll = true;
-            for (var bi = 0; bi < blocks.length; bi++) {
-              var blk = blocks[bi];
-              var zline = zhLines[bi];
-              var badge = blk.querySelector ? blk.querySelector('.wr-loyalty-glyph') : null;
-              if (badge) {
-                zline = zline.replace(/^\s*[+\-−]?(?:\d+|X)\s*[:：]\s*/, '');
-                var txtEl = blk.lastElementChild;
-                if (!txtEl || txtEl === badge) { okAll = false; break; }
-                if (!fillGaps(txtEl, zline)) { okAll = false; break; }
-                continue;
-              }
-              if (!fillGaps(blk, zline)) { okAll = false; break; }
-            }
-            if (okAll) return true;
-          }
-        }
-      }
-      return fillGaps(el, zhText);
+      // 忠诚异能行 = 徽章 span(.wr-loyalty-glyph) + 正文 span。站点数据可能带空行（\n\n）或比 mtgch 少行，
+      // 所以按「徽章对应 + 剩余行按顺序」逐块写回，绝不再兜底把整段文字塞进第一行。
+      if (fillLoyaltyRows(el, zhText)) return true;
+      if (el.querySelector && el.querySelector('.wr-loyalty-glyph')) return false; // 宁可不翻，也不把版式写坏
+      return fillGaps(el, alignZhByTokens(el, zhText));
     } catch (e) { return false; }
   }
 
