@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.7.2
+// @version      1.7.3
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -5537,7 +5537,7 @@
     return null;
   }
 
-  try { window.__eszhVer = '1.7.2'; } catch (e) {}
+  try { window.__eszhVer = '1.7.3'; } catch (e) {}
 
   /* ------------------- 卡面词典（mtgch 中文 / Scryfall 兜底） ------------------- */
 
@@ -5802,11 +5802,12 @@
 
   // 按文档顺序收集：符号 token 序列 + 被 token 分开的「文字节点组」（每个节点带 rem 标记：
   // 是否位于 <em> / .es-ct-rem 提示文字里 —— 传纪、职业这类多段异能牌要把提示与正文分开，否则全文会被塞进小字号的 em）
-  function collectGaps(unit) {
+  function collectGaps(unit, skipEl) {
     var tokens = [];
     var gaps = [[]];
     (function visit(node, inRem) {
       for (var c = node.firstChild; c; c = c.nextSibling) {
+        if (skipEl && c === skipEl) continue;
         if (c.nodeType === 3) {
           gaps[gaps.length - 1].push({ node: c, rem: inRem });
         } else if (c.nodeType === 1) {
@@ -5907,8 +5908,8 @@
    * React 持有这些节点的引用，删了节点它下次更新就会 removeChild 失败 → 整页崩溃。
    * 前提：中文与英文的 {X} 符号序列一致、每个非空文字段在 DOM 里都有落点；否则不动（保持英文）。
    */
-  function fillGaps(unit, zhText) {
-    var g = collectGaps(unit);
+  function fillGaps(unit, zhText, skipEl) {
+    var g = collectGaps(unit, skipEl);
     var z = splitZhTokens(zhText);
     if (g.tokens.length !== z.toks.length) return false;
     var i;
@@ -5938,13 +5939,54 @@
         if (ps.length && ps.length === lines.length) {
           var ok = true;
           for (var i = 0; i < ps.length; i++) {
-            if (!fillGaps(ps[i], lines[i])) { ok = false; break; }
+            var pEl = ps[i], zline = lines[i], skipB = null;
+            var firstEl = pEl.firstElementChild;
+            if (firstEl && firstEl.tagName === 'B' && /^[+\-−]?\d+\s*:\s*$/.test(textOf(firstEl))) {
+              // 鹏洛克忠诚异能：<b>+1: </b> 是前面的栏目标记，正文在它后面；这个词条保留并改成中文冒号
+              skipB = firstEl;
+              zline = zline.replace(/^\s*[+\-−]?\d+\s*[:：]\s*/, '');
+              try {
+                var twb = document.createTreeWalker(firstEl, NodeFilter.SHOW_TEXT, null), nb;
+                while ((nb = twb.nextNode())) {
+                  if (nb.nodeValue.indexOf(':') >= 0) nb.nodeValue = nb.nodeValue.replace(':', '：');
+                }
+              } catch (eb) {}
+            }
+            if (!fillGaps(pEl, zline, skipB)) { ok = false; break; }
           }
           if (ok) return true;
         }
         // 行数对不上：整体塞进第一个文字节点，并让容器能显示换行
         if (el.style && el.style.whiteSpace !== 'pre-line') el.style.whiteSpace = 'pre-line';
         return fillGaps(el, zhText);
+      }
+
+      // 鹏洛克等按行渲染的规则文本（CardPreview 的 de 组件）：外层 flex-col，每行一个块；
+      // 忠诚异能行 = 徽章 span(.wr-loyalty-glyph) + 正文 span。中文的 "+1：" 前缀是多余的（徽章已表示），
+      // 而且必须分块写回，否则所有异能会挤进第一个徽章旁边的文字里、和图标对不上。
+      if (el.children && el.children.length === 1) {
+        var wrap = el.firstElementChild;
+        if (wrap && wrap.classList && wrap.classList.contains('flex-col') && wrap.children.length) {
+          var zhLines = zhText.split('\n');
+          var blocks = wrap.children;
+          if (blocks.length === zhLines.length) {
+            var okAll = true;
+            for (var bi = 0; bi < blocks.length; bi++) {
+              var blk = blocks[bi];
+              var zline = zhLines[bi];
+              var badge = blk.querySelector ? blk.querySelector('.wr-loyalty-glyph') : null;
+              if (badge) {
+                zline = zline.replace(/^\s*[+\-−]?\d+\s*[:：]\s*/, '');
+                var txtEl = blk.lastElementChild;
+                if (!txtEl || txtEl === badge) { okAll = false; break; }
+                if (!fillGaps(txtEl, zline)) { okAll = false; break; }
+                continue;
+              }
+              if (!fillGaps(blk, zline)) { okAll = false; break; }
+            }
+            if (okAll) return true;
+          }
+        }
       }
       return fillGaps(el, zhText);
     } catch (e) { return false; }
@@ -6767,6 +6809,11 @@
 
     attrPass(root);
     cardPass(root);
+    // 元素内部可能只是单换了节点（如双面牌翻面只换名字 span），卡面容器在祖先层
+    try {
+      var host2 = root.closest && root.closest('[role="region"], .es-cs, .es-ct, [role="log"]');
+      if (host2 && host2 !== root) cardPass(host2);
+    } catch (e) {}
     if (shouldSkip(root)) return;
 
     var tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
