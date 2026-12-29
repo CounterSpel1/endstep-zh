@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.7.6
+// @version      1.7.7
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -2531,7 +2531,12 @@
     [/^Playing, level at (\d+) to (\d+)\.$/i, function (_, a, b) { return '对局中，等级 ' + a + ' 至 ' + b + '。'; }],
     [/^Game held until (.+)\.$/i, function (_, n) { return '对局保留至 ' + n + '。'; }],
     [/^Supporter since (.+)\.$/i, function (_, n) { return '自 ' + n + ' 起为支持者。'; }],
-    [/^Paid with (.+)\.$/i, function (_, n) { return '已用 ' + tr(n) + ' 支付。'; }]
+    [/^Paid with (.+)\.$/i, function (_, n) { return '已用 ' + tr(n) + ' 支付。'; }],
+    // 指挥官区的卡牌预览会带上游戏附加信息（非规则文本）
+    [/^Cast from command zone (\d+) times?$/i, function (_, n) { return '从指挥官区施放 ' + n + ' 次'; }],
+    [/^Non ability features:$/i, function () { return '非异能特性：'; }],
+    [/^May be played by: (.+)$/i, function (_, n) { return '可由 ' + trDeep(n) + ' 使用'; }],
+    [/^(.+) can be your commander\.$/i, function (_, n) { return (lookup(String(n).trim()) || String(n).trim()) + '可用作指挥官。'; }]
   );
 
   /* ---------- 37. 变量模板句（规则层） ---------- */
@@ -4216,7 +4221,10 @@
     'Small samples are hidden or merged so no one player can be picked out. Hidden is not zero.':
       '样本过小会被隐藏或合并，以免识别出具体玩家。隐藏不等于零。',
     'This season': '本赛季',
-    'Times this deck was brought to a finished match.': '本套牌出现在已结束对局中的次数。'
+    'Times this deck was brought to a finished match.': '本套牌出现在已结束对局中的次数。',
+    'Match unavailable': '对局不可用',
+    'Match not found': '未找到对局',
+    'This match has ended or no longer exists.': '本场对局已结束或已不存在。'
   });
   /* ---------- 26. 挂机提醒 / 对局路由 / 图表 ---------- */
 
@@ -5645,7 +5653,7 @@
     return null;
   }
 
-  try { window.__eszhVer = '1.7.6'; } catch (e) {}
+  try { window.__eszhVer = '1.7.7'; } catch (e) {}
 
   /* ------------------- 卡面词典（mtgch 中文 / Scryfall 兜底） ------------------- */
 
@@ -6103,10 +6111,61 @@
 
   /*
    * 每个徽章行按「+1 / −1 / −6」对应中文行，中文的 "+1：" 前缀去掉（徽章已表示）；
-   * 其余带文字的普通行按顺序分剩下的中文行；空行（站点用 \n\n 拆出来的空 div）直接跳过。
-   * 站点数据可能比 mtgch 少行/多空行，所以不能按「块数 === 行数」硬对齐，也不能兜底把整段塞第一行。
+   * 其余带文字的普通行分剩下的中文行；空行（站点用 \n\n 拆出来的空 div）直接跳过。
+   * 站点数据可能比 mtgch 少行/多空行，还可能插入游戏附加行（Cast from command zone…／
+   * Non ability features:／May be played by:…），所以不能按「块数 === 行数」硬对齐，也不能兜底把整段塞第一行。
    */
-  function fillLoyaltyRows(el, zhText) {
+
+  // 站点给指挥官在指挥官区的卡牌追加的行：不是规则文本，按类型跳过 / 单独翻译
+  function rowKind(t) {
+    t = String(t || '').trim();
+    if (/^Cast from command zone \d+ times?$/i.test(t)) return 'cast';
+    if (/^Non ability features:?$/i.test(t)) return 'nonability';
+    if (/^May be played by:/i.test(t)) return 'mayplay';
+    if (/ can be your commander\.?$/i.test(t)) return 'commander';
+    return '';
+  }
+  function zhKind(t) {
+    t = String(t || '');
+    if (/可用作指挥官/.test(t)) return 'commander';
+    if (/^从指挥官区施放/.test(t)) return 'cast';
+    return '';
+  }
+  function isGameAnnotationRow(t) {
+    var k = rowKind(t);
+    return k === 'cast' || k === 'nonability' || k === 'mayplay';
+  }
+
+  // 英文行相似度：让剩余中文行配到正确的普通行（站点会插入游戏附加行）
+  function rowScore(a, b) {
+    function nz(s) {
+      return String(s || '').toLowerCase().replace(/[\u2212\u2013\u2014]/g, '-')
+        .replace(/[^a-z0-9+ -]/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    a = nz(a); b = nz(b);
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    if (a.indexOf(b) === 0 || b.indexOf(a) === 0) return 0.9;
+    var wa = a.split(' '), wb = b.split(' '), set = {}, i, hit = 0;
+    for (i = 0; i < wa.length; i++) set[wa[i]] = 1;
+    for (i = 0; i < wb.length; i++) if (set[wb[i]]) hit++;
+    return (2 * hit) / (wa.length + wb.length);
+  }
+
+  // 普通行的整行翻译（游戏附加行等）：先词表、再规则
+  function translateRowText(row, zhName) {
+    var t = textOf(row);
+    if (!t || hasCJK(t)) return false;
+    var out = null;
+    // 鹏洛客指挥官的「X 可用作指挥官。」：把卡名换成中文名
+    if (zhName && / can be your commander\.?$/i.test(t)) out = zhName + '可用作指挥官。';
+    if (out == null) out = lookup(t);
+    if (out == null) out = applyRules(t);
+    if (out == null || out === t) return false;
+    return fillGaps(row, out);
+  }
+
+  function fillLoyaltyRows(el, zhText, enText, zhName) {
     var wrap = (el.children && el.children.length === 1) ? el.firstElementChild : null;
     if (!wrap || !wrap.classList || !wrap.classList.contains('flex-col') || !wrap.children.length) return false;
     var rows = Array.prototype.slice.call(wrap.children);
@@ -6133,17 +6192,50 @@
       }
       rest.push(i);
     }
+    // ① 按 mtgch 的英文原文配对普通行（行数一致时才可用）
+    var enLines = String(enText || '').split('\n').filter(function (s) { return !!s.trim(); });
+    var usedRow = [];
+    if (enLines.length === lines.length) {
+      for (i = 0; i < rest.length; i++) {
+        var best = -1, bestScore = 0.55;
+        for (k = 0; k < plainRows.length; k++) {
+          if (usedRow[k] || !hasContent(plainRows[k])) continue;
+          var rt = textOf(plainRows[k]);
+          var sc = rowScore(enLines[rest[i]], rt);
+          var zk0 = zhKind(lines[rest[i]]);
+          if (zk0 && zk0 === rowKind(rt)) sc += 0.6;
+          if (sc > bestScore) { bestScore = sc; best = k; }
+        }
+        if (best >= 0 && fillGaps(plainRows[best], lines[rest[i]])) {
+          usedRow[best] = 1; wrote++; rest[i] = -1;
+        }
+      }
+    }
+    // ② 剩下没配上的：中文行能识别类型（可用作指挥官）就找同类型的行；否则按顺序分给非附加行
     var ri = 0;
     for (i = 0; i < rest.length; i++) {
-      while (ri < plainRows.length && !hasContent(plainRows[ri])) ri++;
-      if (ri >= plainRows.length) break;
-      if (fillGaps(plainRows[ri], lines[rest[i]])) wrote++;
-      ri++;
+      if (rest[i] < 0) continue;
+      var zk = zhKind(lines[rest[i]]), pick = -1;
+      if (zk) {
+        for (k = 0; k < plainRows.length; k++) {
+          if (usedRow[k] || !hasContent(plainRows[k])) continue;
+          if (rowKind(textOf(plainRows[k])) === zk) { pick = k; break; }
+        }
+      } else {
+        while (ri < plainRows.length && (usedRow[ri] || !hasContent(plainRows[ri]) || isGameAnnotationRow(textOf(plainRows[ri])))) ri++;
+        if (ri < plainRows.length) pick = ri++;
+      }
+      if (pick >= 0 && fillGaps(plainRows[pick], lines[rest[i]])) { usedRow[pick] = 1; wrote++; }
+    }
+    // ③ 仍是英文的普通行（游戏附加行等）：走词表 / 规则翻译
+    for (k = 0; k < plainRows.length; k++) {
+      if (usedRow[k] || hasCJK(textOf(plainRows[k]))) continue;
+      if (translateRowText(plainRows[k], zhName)) wrote++;
     }
     return wrote > 0;
   }
 
-  function applyOracleInPlace(el, zhText, mode) {
+  function applyOracleInPlace(el, zhText, mode, enText, zhName) {
     if (!el) return false;
     zhText = fixText(zhText);
     try {
@@ -6187,7 +6279,7 @@
       // 鹏洛克等按行渲染的规则文本（CardPreview 的 de 组件）：外层 flex-col，每行一个块；
       // 忠诚异能行 = 徽章 span(.wr-loyalty-glyph) + 正文 span。站点数据可能带空行（\n\n）或比 mtgch 少行，
       // 所以按「徽章对应 + 剩余行按顺序」逐块写回，绝不再兜底把整段文字塞进第一行。
-      if (fillLoyaltyRows(el, zhText)) return true;
+      if (fillLoyaltyRows(el, zhText, enText, zhName)) return true;
       if (el.querySelector && el.querySelector('.wr-loyalty-glyph')) return false; // 宁可不翻，也不把版式写坏
       return fillGaps(el, alignZhByTokens(el, zhText));
     } catch (e) { return false; }
@@ -6287,7 +6379,7 @@
       if (hasCJK(textOf(nameEl))) return;
       setPlainText(nameEl, z.name);
       if (typeEl && z.type) setPlainText(typeEl, z.type);
-      if (z.text) applyOracleInPlace(oracle, z.text, 'preview');
+      if (z.text) applyOracleInPlace(oracle, z.text, 'preview', z.enText, z.name);
       oracle.setAttribute('data-eszh-src', enName);
     });
   }
@@ -6311,7 +6403,7 @@
       if (hasCJK(textOf(nameEl))) return;
       setPlainText(nameEl, z.name);
       if (typeEl && z.type) setPlainText(typeEl, z.type);
-      if (z.text) applyOracleInPlace(oracle, z.text, 'sheet');
+      if (z.text) applyOracleInPlace(oracle, z.text, 'sheet', z.enText, z.name);
       oracle.setAttribute('data-eszh-src', enName);
     });
   }
@@ -6337,7 +6429,7 @@
       if (hasCJK(textOf(nameEl))) return;
       setPlainText(nameEl, z.name);
       if (typeEl && z.type) setPlainText(typeEl, z.type);
-      if (z.text) applyOracleInPlace(oracle, z.text, 'sheet');
+      if (z.text) applyOracleInPlace(oracle, z.text, 'sheet', z.enText, z.name);
       oracle.setAttribute('data-eszh-src', enName);
     });
   }
