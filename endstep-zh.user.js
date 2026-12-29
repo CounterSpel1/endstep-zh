@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.7.3
+// @version      1.7.4
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -5537,7 +5537,7 @@
     return null;
   }
 
-  try { window.__eszhVer = '1.7.3'; } catch (e) {}
+  try { window.__eszhVer = '1.7.4'; } catch (e) {}
 
   /* ------------------- 卡面词典（mtgch 中文 / Scryfall 兜底） ------------------- */
 
@@ -5941,10 +5941,10 @@
           for (var i = 0; i < ps.length; i++) {
             var pEl = ps[i], zline = lines[i], skipB = null;
             var firstEl = pEl.firstElementChild;
-            if (firstEl && firstEl.tagName === 'B' && /^[+\-−]?\d+\s*:\s*$/.test(textOf(firstEl))) {
+            if (firstEl && firstEl.tagName === 'B' && /^[+\-−]?(?:\d+|X)\s*:\s*$/.test(textOf(firstEl))) {
               // 鹏洛克忠诚异能：<b>+1: </b> 是前面的栏目标记，正文在它后面；这个词条保留并改成中文冒号
               skipB = firstEl;
-              zline = zline.replace(/^\s*[+\-−]?\d+\s*[:：]\s*/, '');
+              zline = zline.replace(/^\s*[+\-−]?(?:\d+|X)\s*[:：]\s*/, '');
               try {
                 var twb = document.createTreeWalker(firstEl, NodeFilter.SHOW_TEXT, null), nb;
                 while ((nb = twb.nextNode())) {
@@ -5976,7 +5976,7 @@
               var zline = zhLines[bi];
               var badge = blk.querySelector ? blk.querySelector('.wr-loyalty-glyph') : null;
               if (badge) {
-                zline = zline.replace(/^\s*[+\-−]?\d+\s*[:：]\s*/, '');
+                zline = zline.replace(/^\s*[+\-−]?(?:\d+|X)\s*[:：]\s*/, '');
                 var txtEl = blk.lastElementChild;
                 if (!txtEl || txtEl === badge) { okAll = false; break; }
                 if (!fillGaps(txtEl, zline)) { okAll = false; break; }
