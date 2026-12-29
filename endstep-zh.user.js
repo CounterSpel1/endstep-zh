@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.7.4
+// @version      1.7.5
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -4480,7 +4480,7 @@
     'You chose': '你选择了',
     'Zone card size range': '区域牌张尺寸范围',
     'An enduring story — you kept three or more artifacts, legendaries, and/or Sagas':
-      '一段长存的故事——你保留了三个或更多神器、传奇永久物和/或传纪',
+      '一段历世书传——你保留了三个或更多神器、传奇永久物和/或传纪',
     'The game froze, so this match isn\'t counted: no rating change, and it won\'t appear in match history.':
       '对局卡死，本场不计入：评分不变，也不会出现在对局记录中。',
     'Nobody is waiting for a pod.': '没有人在等多人桌。',
@@ -4659,7 +4659,7 @@
     '— in progress': '— 进行中',
     '— valid target': '— 合法目标',
     '— waiting for them to reconnect': '— 等待对方重连',
-    'Enduring Story': '长存的故事'
+    'Enduring Story': '历世书传'
   });
   /* ---------- 29. 句内碎片（二） ---------- */
 
@@ -5259,7 +5259,9 @@
     'No longer awarded': '已不再授予',
     'Given for a finish, not counted.': '因名次给予，不计入统计。'
   });
-  /* ---------- 41. 万智牌常见关键字 ---------- */
+  /* ---------- 41. 万智牌关键字 ---------- */
+  /* 译名严格取自 mtgch.com 官方规则术语表（glossary）与 mtgch 卡牌中文文本，
+     不再使用自拟译名；异能提示词（地落/突击/躁狂/金技…）按 mtgch 牌面用词。 */
 
   Object.assign(DICT, {
     // 常青关键字
@@ -5284,11 +5286,11 @@
     'Fear': '恐惧',
     'Intimidate': '威吓',
     'Shadow': '次元幽影',
-    'Horsemanship': '骑术',
-    'Banding': '羁绊',
+    'Horsemanship': '马术',
+    'Banding': '结合',
     'Rampage': '狂暴',
-    'Flanking': '侧击',
-    'Wither': '凋萎',
+    'Flanking': '侧面攻击',
+    'Wither': '干枯',
     'Infect': '侵染',
     'Persist': '留存',
     'Undying': '不息',
@@ -5296,66 +5298,154 @@
     'Scavenge': '食腐',
     'Evolve': '进化',
     'Bloodthirst': '嗜血',
-    'Devoid': '无质',
+    'Devoid': '虚色',
     'Ingest': '摄食',
-    'Awaken': '觉醒',
-    'Surge': '涌动',
+    'Awaken': '醒转',
+    'Surge': '潮涌',
     'Convoke': '召集',
     'Delve': '掘穴',
-    'Improvise': '即兴',
+    'Improvise': '拼造',
     'Cascade': '倾曳',
     'Storm': '风暴',
     'Madness': '疯魔',
     'Morph': '变身',
     'Manifest': '显化',
-    'Mutate': '变异',
+    'Mutate': '合变',
     'Suspend': '延缓',
     'Rebound': '弹回',
-    'Retrace': '复咏',
+    'Retrace': '追溯',
     'Flashback': '返照',
     'Cycling': '循环',
     'Kicker': '增幅',
-    'Escalate': '升级',
-    'Entwine': '缠结',
+    'Escalate': '增效',
+    'Entwine': '打包',
     'Buyback': '购回',
-    'Overload': '压印',
+    'Overload': '超载',
     'Aftermath': '余响',
-    'Escape': '脱逃',
+    'Escape': '逸脱',
     'Companion': '行侣',
     'Partner': '拍档',
     'Changeling': '化形',
     'Investigate': '探查',
-    'Explore': '探索',
-    'Landfall': '地落',
-    'Raid': '突袭',
-    'Revolt': '起义',
-    'Ferocious': '威猛',
-    'Spell mastery': '咒语精通',
+    'Explore': '勘察',
     'Threshold': '门槛',
+    'Ascend': '登殿',
+    'Amass': '囤兵',
+    'Adapt': '演化',
+    'Riot': '起事',
+    'Spectacle': '揭幕',
+    'Daybound': '昼形',
+    'Nightbound': '夜形',
+    'Cleave': '贯通',
+    'Blitz': '急袭',
+    'Casualty': '催命',
+    'Enlist': '征列',
+    'Read ahead': '跳读',
+    'Bargain': '加码',
+    'Craft': '化炼',
+    'Disguise': '伪装',
+    'Saddle': '乘驾',
+    'Gift': '礼赠',
+    'Offspring': '繁生',
+    'Impending': '隐现',
+    // 异能提示词（mtgch 牌面写法）
+    'Landfall': '地落',
+    'Raid': '突击',
+    'Revolt': '反抗',
+    'Ferocious': '威猛',
+    'Spell mastery': '精熟咒语',
     'Delirium': '躁狂',
     'Metalcraft': '金技',
-    'Hellbent': '竭念',
-    'Ascend': '登殿',
-    'Amass': '集结',
-    'Adapt': '适应',
-    'Riot': '暴动',
-    'Spectacle': '炫威',
-    'Undergrowth': '林地',
-    'Magecraft': '法术师',
-    'Daybound': '日耀',
-    'Nightbound': '夜阴',
-    'Cleave': '劈砍',
-    'Blitz': '闪击',
-    'Casualty': '献祭',
-    'Enlist': '征召',
-    'Read ahead': '预读',
-    'Bargain': '议价',
-    'Craft': '工艺',
-    'Disguise': '伪装',
-    'Saddle': '骑乘',
-    'Gift': '赠礼',
-    'Offspring': '子裔',
-    'Impending': '将至',
+    'Hellbent': '背水战',
+    'Undergrowth': '朽力',
+    'Magecraft': '魔艺',
+    // 其他常见关键字（glossary 译名，补齐关键字面板）
+    'Toxic': '下毒',
+    'Crew': '搭载',
+    'Exert': '耗竭',
+    'Exalted': '颂威',
+    'Dash': '掩袭',
+    'Bestow': '神授',
+    'Afflict': '折磨',
+    'Afterlife': '往生',
+    'Eternalize': '永生',
+    'Embalm': '遗存',
+    'Ninjutsu': '忍术',
+    'Battle cry': '战嚎',
+    'Bushido': '武士道',
+    'Goad': '煽惑',
+    'Skulk': '潜匿',
+    'Soulbond': '魂系',
+    'Split second': '转瞬',
+    'Totem armor': '替身甲',
+    'Unearth': '破坟',
+    'Vanishing': '消逝',
+    'Sunburst': '辉映',
+    'Modular': '套件',
+    'Monstrosity': '蛮化',
+    'Renown': '铭勇',
+    'Reinforce': '补强',
+    'Recover': '复还',
+    'Replicate': '覆诵',
+    'Splice': '通联',
+    'Provoke': '挑拨',
+    'Populate': '殖民',
+    'Outlast': '延生',
+    'Haunt': '缠身',
+    'Graft': '接殖',
+    'Frenzy': '狂热',
+    'Fading': '消退',
+    'Ripple': '涟动',
+    'Phasing': '时间跳跃',
+    'Level up': '升级',
+    'Miracle': '奇迹',
+    'Mobilize': '动员',
+    'Connive': '筹谋',
+    'Backup': '后援',
+    'Disturb': '惊扰',
+    'Decayed': '败朽',
+    'Foretell': '预示',
+    'Blight': '衰萎',
+    'Fuse': '融咒',
+    'Cipher': '暗码',
+    'Conspire': '协力',
+    'Detain': '拘留',
+    'Devour': '吞噬',
+    'Dredge': '发掘',
+    'Emerge': '化生',
+    'Evoke': '呼魂',
+    'Exploit': '榨取',
+    'Extort': '敲诈',
+    'Fabricate': '装配',
+    'Fortify': '构工',
+    'Hideaway': '掩蔽',
+    'Imprint': '压印',
+    'Jump-Start': '再起',
+    'Melee': '乱斗',
+    'Mentor': '训导',
+    'Reconfigure': '重配',
+    'Spree': '追欢',
+    'Storied': '立传',
+    'Tiered': '分级',
+    'Warp': '跃迁',
+    'Sneak': '奇袭',
+    'Bolster': '振励',
+    'Manifest Dread': '显化惧象',
+    'Incubate': '抚育',
+    'Compleated': '完化',
+    'Amplify': '增强',
+    'Soulshift': '转生',
+    'Tribute': '致敬',
+    'Undaunted': '不屈',
+    'Dethrone': '义勇',
+    'Transmute': '易质',
+    'Transfigure': '易形',
+    'Assist': '助力',
+    'Living weapon': '活化武器',
+    'Living metal': '金属生命体',
+    'Plot': '设谋',
+    'Discover': '倾探',
+    'Cumulative upkeep': '累积维持',
     // 关键字列表的标题与说明
     'Keywords': '关键字',
     'Keyword': '关键字',
@@ -5364,22 +5454,40 @@
     'Current keywords': '当前关键字'
   });
 
-  /* 带参数的关键字（Ward {2}、Scry 2 …） */
+  /* 带参数的关键字（Ward {2}、Scry 2 …）——写法对齐 mtgch：占卜2、歼灭6、佩带{3}、守护{2}、神器共鸣、反红保护 */
   RULES.push(
     [/^Ward (\{[^}]+\}|\d+)$/i, function (_, n) { return '守护' + n; }],
-    [/^Scry (\d+)$/i, function (_, n) { return '检视 ' + n; }],
-    [/^Cycling (\{[^}]+\}|\d+)$/i, function (_, n) { return '循环' + n; }],
-    [/^Kicker (\{[^}]+\})$/i, function (_, n) { return '增幅' + n; }],
-    [/^Flashback (\{[^}]+\})$/i, function (_, n) { return '返照' + n; }],
-    [/^Equip (\{[^}]+\})$/i, function (_, n) { return '装备' + n; }],
-    [/^Annihilator (\d+)$/i, function (_, n) { return '歼灭 ' + n; }],
-    [/^Affinity for (.+)$/i, function (_, n) { return '亲和' + trDeep(n); }],
-    [/^Protection from (.+)$/i, function (_, n) {
-      var c = { red: '红色', blue: '蓝色', green: '绿色', white: '白色', black: '黑色', colorless: '无色', artifacts: '神器', creatures: '生物', instants: '瞬间', sorceries: '法术', enchantments: '结界', everything: '所有' };
-      return '保护免受' + (c[String(n).toLowerCase()] || trDeep(n));
+    [/^Ward\s*-\s*(.+)$/i, function (_, n) {
+      var s = String(n).trim(), m;
+      if ((m = /^Pay (\d+) life$/i.exec(s))) return '守护～支付' + m[1] + '点生命';
+      if (/^Discard a card$/i.test(s)) return '守护～弃一张牌';
+      if (/^Sacrifice a creature$/i.test(s)) return '守护～牺牲一个生物';
+      if ((m = /^Pay (\{[^}]+\}(?:\{[^}]+\})*)$/i.exec(s))) return '守护～支付' + m[1];
+      return '守护～' + trDeep(s);
     }],
+    [/^Scry (\d+)$/i, function (_, n) { return '占卜' + n; }],
+    [/^Cycling ((?:\{[^}]+\})+|\d+)$/i, function (_, n) { return '循环' + n; }],
+    [/^Basic landcycling ((?:\{[^}]+\})+|\d+)$/i, function (_, n) { return '循环基本地' + n; }],
+    [/^Kicker ((?:\{[^}]+\})+|\d+)$/i, function (_, n) { return '增幅' + n; }],
+    [/^Multikicker ((?:\{[^}]+\})+|\d+)$/i, function (_, n) { return '多重增幅' + n; }],
+    [/^Flashback ((?:\{[^}]+\})+|\d+)$/i, function (_, n) { return '返照' + n; }],
+    [/^Equip ((?:\{[^}]+\})+|\d+)$/i, function (_, n) { return '佩带' + n; }],
+    [/^Annihilator (\d+)$/i, function (_, n) { return '歼灭' + n; }],
+    [/^Champion (?:a|an) (.+)$/i, function (_, n) { return '夺冠' + trDeep(String(n).replace(/^(?:a|an)\s+/i, '')); }],
+    [/^Affinity for (.+)$/i, function (_, n) { return trDeep(n) + '共鸣'; }],
+    [/^Protection from (.+)$/i, function (_, n) {
+      var c = {
+        red: '红', blue: '蓝', green: '绿', white: '白', black: '黑', colorless: '无色',
+        artifacts: '神器', creatures: '生物', instants: '瞬间', sorceries: '法术',
+        enchantments: '结界', planeswalkers: '鹏洛客', everything: '一切', 'that player': '该牌手'
+      };
+      var parts = String(n).split(/\s+and(?:\s+from)?\s+/i);
+      return parts.map(function (p) {
+        var k = p.trim().toLowerCase();
+        return '反' + (c[k] || trDeep(p)) + '保护';
+      }).join('，');
+    }]
   );
-
   /* ---------- 42. 法术力符号 SVG（内嵌，运行时零请求） ---------- */
 
   var MS_SVG = {
@@ -5537,7 +5645,7 @@
     return null;
   }
 
-  try { window.__eszhVer = '1.7.4'; } catch (e) {}
+  try { window.__eszhVer = '1.7.5'; } catch (e) {}
 
   /* ------------------- 卡面词典（mtgch 中文 / Scryfall 兜底） ------------------- */
 
