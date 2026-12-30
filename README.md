@@ -16,8 +16,11 @@
 | 卡面 | `Llanowar Elves / Creature — Elf Druid / {T}: Add {G}.` | 罗堰妖精 / 生物～妖精／德鲁伊 / {T}：加{G}。 |
 | 赛制 | `Modern` / `Pauper` / `Commander` / `Duel Commander` | 摩登 / 纯铁 / 官禁 / 法禁 |
 | 对局日志 | `player cast Show and Tell → Each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield.` | `player 施放 谆谆教诲 → 每位牌手均可以将一张神器、生物、结界或地牌从其手上放进战场。` |
+| 中文卡图（可选） | 英文原版卡图 | 在设置面板开启「中文卡图（mtgch）」后，站内卡图替换为大学院废墟的中文卡图；没有中文版或下载失败时保持英文原图 |
 
 法术力符号（`{T}`、`{G}`）在卡面上仍显示为原图形，不会变成字母。
+
+**中文卡图替换**：在设置面板开启「中文卡图（mtgch）」（默认关闭）即可把站内卡图换成中文卡图；因站点 CSP 限制，脚本通过自身请求取回图片并转为本地 data URL 显示，卡图缓存在浏览器本地（`localStorage`，键前缀 `eszh:art1:`），开关状态保存在 Tampermonkey 存储中，可随时用「重新应用汉化」刷新或「清空卡牌 / 卡图缓存」重置。关闭「界面汉化」后刷新页面即恢复英文原版界面；面板按 Esc、点右上角 × 或点空白处可关闭，页面不会显示任何常驻按钮。
 
 ### 效果演示
 
@@ -26,6 +29,8 @@
 ![卡面名称与规则文本](docs/demo-2.jpg)
 
 ![开桌与赛制名称](docs/demo-3.jpg)
+
+![设置面板：界面汉化与中文卡图开关](docs/demo-4.png)
 
 ## 安装
 
