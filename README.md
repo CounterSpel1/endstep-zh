@@ -11,13 +11,21 @@
 | 位置 | 原文 | 汉化后 |
 | --- | --- | --- |
 | 阶段栏 | `Upkeep` / `End Step` | 维持 / 结束 |
-| 开局提示 | `You have won the coin toss, User. Would you like to play or draw?` | 你掷硬币赢了，User。你想先手还是后手？ |
+| 开局提示 | `You have won the coin toss, player. Would you like to play or draw?` | 你掷硬币赢了，player。你想先手还是后手？ |
 | 悬停说明 | `Auto-pass priority to the end step of the turn right before yours. (B, Esc to cancel)` | 自动让过优先权，直到你回合之前的那个结束阶段（你重置前的最后一个窗口）。（B，Esc 取消） |
 | 卡面 | `Llanowar Elves / Creature — Elf Druid / {T}: Add {G}.` | 罗堰妖精 / 生物～妖精／德鲁伊 / {T}：加{G}。 |
 | 赛制 | `Modern` / `Pauper` / `Commander` / `Duel Commander` | 摩登 / 纯铁 / 官禁 / 法禁 |
-| 对局日志 | `Raul11 cast Show and Tell → Each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield.` | `Raul11 施放 谆谆教诲 → 每位牌手均可以将一张神器、生物、结界或地牌从其手上放进战场。` |
+| 对局日志 | `player cast Show and Tell → Each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield.` | `player 施放 谆谆教诲 → 每位牌手均可以将一张神器、生物、结界或地牌从其手上放进战场。` |
 
 法术力符号（`{T}`、`{G}`）在卡面上仍显示为原图形，不会变成字母。
+
+### 效果演示
+
+![对局界面、阶段栏与日志](docs/demo-1.jpg)
+
+![卡面名称与规则文本](docs/demo-2.jpg)
+
+![开桌与赛制名称](docs/demo-3.jpg)
 
 ## 安装
 
