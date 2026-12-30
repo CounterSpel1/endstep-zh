@@ -2,7 +2,7 @@
 // @name         Endstep 汉化
 // @name:en      Endstep Chinese Localization
 // @namespace    https://endstep.cc/
-// @version      1.1
+// @version      1.2
 // @description  把 endstep.cc 的界面与卡面文字汉化为简体中文
 // @downloadURL  https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
 // @updateURL    https://raw.githubusercontent.com/CounterSpel1/endstep-zh/main/endstep-zh.user.js
@@ -7367,7 +7367,6 @@
       for (i = 0; i < regions.length; i++) oracleRulesPass(regions[i]);
     } catch (e) {}
     try { translateLog(root); } catch (e) {}
-    try { if (CNART_ON) artPass(root); } catch (e) {}
     try { abilityPass(root); } catch (e) {}
   }
 
@@ -9487,6 +9486,10 @@
 
     attrPass(root);
     if (shouldSkip(root)) return;
+
+    // 中文卡图：预览大图（整张卡图 <img>）与文字详情 [role="region"] 是同级节点，
+    // 只扫详情内部会漏掉大图；新挂载节点整棵子树扫一次，ART_SEEN 保证不重复请求
+    try { if (CNART_ON) artPass(root); } catch (e) {}
 
     // 新挂载的区域（预览 / 详情弹层 / 日志 / 异能菜单）直接触发卡面与日志识别，
     // 不能只依赖后续 characterData 变更，否则大批卡面会停在英文
