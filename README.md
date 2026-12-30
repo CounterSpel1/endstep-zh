@@ -2,7 +2,9 @@
 
 把 [endstep.cc](https://endstep.cc)（浏览器端万智牌对战平台）的界面换成简体中文的油猴脚本。
 
-界面文案、赛制名、阶段栏、对局提示、个人主页，以及**卡牌的名称、类型、规则文本、风味文字**都会显示为中文。
+当前版本：**1.1**（`endstep-zh.user.js`）
+
+界面文案、赛制名、阶段栏、对局日志与提示、个人主页，以及**卡牌的名称、类型、规则文本、风味文字**都会显示为中文。
 
 ## 效果
 
@@ -12,7 +14,8 @@
 | 开局提示 | `You have won the coin toss, User. Would you like to play or draw?` | 你掷硬币赢了，User。你想先手还是后手？ |
 | 悬停说明 | `Auto-pass priority to the end step of the turn right before yours. (B, Esc to cancel)` | 自动让过优先权，直到你回合之前的那个结束阶段（你重置前的最后一个窗口）。（B，Esc 取消） |
 | 卡面 | `Llanowar Elves / Creature — Elf Druid / {T}: Add {G}.` | 罗堰妖精 / 生物～妖精／德鲁伊 / {T}：加{G}。 |
-| 赛制 | `Modern` / `Pauper` | 摩登 / 纯铁 |
+| 赛制 | `Modern` / `Pauper` / `Commander` / `Duel Commander` | 摩登 / 纯铁 / 官禁 / 法禁 |
+| 对局日志 | `Raul11 cast Show and Tell → Each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield.` | `Raul11 施放 谆谆教诲 → 每位牌手均可以将一张神器、生物、结界或地牌从其手上放进战场。` |
 
 法术力符号（`{T}`、`{G}`）在卡面上仍显示为原图形，不会变成字母。
 
@@ -22,7 +25,7 @@
 
 详细步骤、镜像地址、更新与卸载说明见 [INSTALL.md](INSTALL.md)。
 
-装好后可以在 Tampermonkey 面板查看版本号，用来确认是否装上了最新版。
+装好后可以在 Tampermonkey 面板查看版本号；当前发布版本为 `1.1`。
 
 ## 常见问题
 
@@ -33,18 +36,23 @@
 - 确认 Tampermonkey 里脚本版本号是最新版
 - 在网址后面加 `#eszh-debug` 打开自检浮层，会显示「卡面容器 / 类型行命中 / 查询成功」的计数
 
+**日志里有英文？**
+
+日志由整行模板 + 卡牌规则文本对齐处理；部分引擎自动生成的消息（如 `Copy game log` 导出的纯文本）不经过页面 DOM，脚本无法改写。浏览器本地缓存的句对与卡面数据可用 `#eszh-debug` 观察命中情况。
+
 **会不会影响搜索或复制牌表？**
 
 不会。牌表里的卡名、聊天内容、输入框都保持英文原样——搜索和导出依赖英文名。
 
 **数据存在哪？**
 
-查过的卡面缓存在浏览器本地（`localStorage`，键前缀 `eszh:card2:`）。清除站点数据后会重新下载。
+查过的卡面缓存在浏览器本地（`localStorage`，键前缀 `eszh:card7:`）。清除站点数据后会重新下载。
 
 ## 工作原理
 
-- **界面文案**：内置约 4100 条词表 + 350 条句式规则（处理带玩家名、数字、阶段名的句子），只替换页面文本，不改站点代码、不注入请求。
-- **卡面文字**：卡牌数据不属于界面文案，改为按需查询中文卡库（[mtgch.com](https://mtgch.com) 优先，[Scryfall](https://scryfall.com) 中文印刷版兜底）。
+- **界面文案**：内置约 4300 条词表 + 380 条句式规则（处理带玩家名、数字、阶段名的句子），只就地改写页面文本节点，不增删元素、不改站点代码、不拦截输入与聊天。
+- **对局日志**：事件行、阶段标题、客户端 notice、施放/触发聚合行及箭头后的异能正文，先经整行模板匹配，失败时按候选卡对齐中文规则文本；带原文守卫与请求限流，避免 React 复用节点或动态新增行导致漏译、重复请求。
+- **卡面文字**：卡牌数据不属于界面文案，改为按需查询中文卡库（[mtgch.com](https://mtgch.com) 优先，[Scryfall](https://scryfall.com) 中文印刷版兜底），按卡面高优先级串行队列加载。
 
 ## 数据来源与致谢
 
