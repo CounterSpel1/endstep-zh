@@ -24,11 +24,13 @@
 
 ### 效果演示
 
+![开桌与赛制名称](docs/demo-3.jpg)
+
 ![对局界面、阶段栏与日志](docs/demo-1.jpg)
 
 ![卡面名称与规则文本](docs/demo-2.jpg)
 
-![开桌与赛制名称](docs/demo-3.jpg)
+![中文卡图与中文规则文本](docs/demo-5.jpg)
 
 ![设置面板：界面汉化与中文卡图开关](docs/demo-4.png)
 
